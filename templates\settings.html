@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+
+{% block title %}Settings | ChurnGuard Banking AI{% endblock %}
+{% block page_section %}Governance{% endblock %}
+{% block page_heading %}Settings{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+  <div>
+    <h1 class="page-header-title">Platform Settings &amp; Pipeline Specification</h1>
+    <p class="page-header-subtitle">System health, configurable risk tier thresholds, feature encoding, and API documentation.</p>
+  </div>
+  <div class="d-flex align-items-center gap-2">
+    <span class="fs-xs text-muted-ent tabular-nums" id="healthLatencyText"></span>
+    <button type="button" id="checkHealthBtn" class="btn-ent btn-ent-secondary">
+      <i data-lucide="refresh-cw"></i> Check API Health
+    </button>
+  </div>
+</div>
+
+{% if threshold_saved %}
+  <div class="alert-ent teal" role="status">
+    <i data-lucide="check-circle-2"></i>
+    <div><strong>Risk thresholds updated.</strong> Active thresholds ({{ medium_threshold }}% Medium / {{ high_threshold }}% High) are now live across Overview, Analytics, Individual Prediction, and Batch Scoring.</div>
+  </div>
+{% endif %}
+
+{% if threshold_error %}
+  <div class="alert-ent danger" role="alert">
+    <i data-lucide="alert-circle"></i>
+    <div><strong>Unable to update thresholds:</strong> {{ threshold_error }}</div>
+  </div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+  <!-- System & Model Status -->
+  <div class="col-lg-6">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Model &amp; Runtime Status</h2>
+          <p class="panel-subtitle">Loaded inference artifacts and version metadata</p>
+        </div>
+        <span id="healthBadge" class="risk-pill {{ 'low' if model_loaded else 'high' }}">
+          {{ 'Healthy' if model_loaded else 'Degraded' }}
+        </span>
+      </div>
+      <div class="panel-body">
+        <div class="kv-row">
+          <span class="kv-key">Selected Champion</span>
+          <span class="kv-val">{{ metrics.get('best_model', 'N/A') }}</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Estimator Class</span>
+          <span class="kv-val"><code>{{ model_class }}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Model Version</span>
+          <span class="kv-val"><code>v{{ metadata.get('version', '2.0.0') }}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Last Training Run</span>
+          <span class="kv-val tabular-nums">{{ metrics.get('generated_at', 'N/A') }}</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Dataset Size</span>
+          <span class="kv-val tabular-nums">{{ "{:,}".format(eda.get('total_customers', 0)) }} records &times; 14 cols</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">History Database</span>
+          <span class="kv-val">SQLite (anonymized audit log)</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Max CSV Upload Size</span>
+          <span class="kv-val tabular-nums">{{ max_upload_mb }} MB</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Configurable Risk Thresholds -->
+  <div class="col-lg-6">
+    <div class="panel h-100 d-flex flex-column">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Configurable Risk Thresholds</h2>
+          <p class="panel-subtitle">Persisted in SQLite and applied immediately across all scoring flows</p>
+        </div>
+      </div>
+      <div class="panel-body flex-grow-1">
+        <form method="POST" action="{{ url_for('update_settings_thresholds') }}" class="mb-4">
+          <div class="row g-3 align-items-end">
+            <div class="col-sm-4">
+              <label for="medium_threshold" class="form-label-ent">Medium Risk (&ge; %)</label>
+              <input type="number" class="form-control-ent tabular-nums" id="medium_threshold" name="medium_threshold" min="5" max="90" step="1" value="{{ medium_threshold }}" required />
+            </div>
+            <div class="col-sm-4">
+              <label for="high_threshold" class="form-label-ent">High Risk (&ge; %)</label>
+              <input type="number" class="form-control-ent tabular-nums" id="high_threshold" name="high_threshold" min="10" max="99" step="1" value="{{ high_threshold }}" required />
+            </div>
+            <div class="col-sm-4">
+              <button type="submit" class="btn-ent btn-ent-primary w-100">
+                <i data-lucide="save"></i> Save Thresholds
+              </button>
+            </div>
+          </div>
+          <div class="form-hint mt-2">Rule: 5% &le; Medium Risk &lt; High Risk &le; 99%. Low Risk covers everything below Medium Risk.</div>
+        </form>
+
+        <h3 class="section-heading">Feature Encoding Rules</h3>
+        <div class="kv-row">
+          <span class="kv-key">Geography Encoding</span>
+          <span class="kv-val">
+            {% for k, v in geo_map.items() %}
+              <code>{{ k }}={{ v }}</code>{% if not loop.last %}, {% endif %}
+            {% endfor %}
+          </span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Gender Encoding</span>
+          <span class="kv-val">
+            {% for k, v in gender_map.items() %}
+              <code>{{ k }}={{ v }}</code>{% if not loop.last %}, {% endif %}
+            {% endfor %}
+          </span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Numerical Scaling</span>
+          <span class="kv-val"><code>StandardScaler</code> (fit on train fold)</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Workspace Preferences & Keyboard Shortcuts -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-6">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Workspace Preferences</h2>
+          <p class="panel-subtitle">Persisted locally in your browser</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="d-flex justify-content-between align-items-center gap-3">
+          <div>
+            <div class="fw-semibold fs-13">Compact Sidebar by Default</div>
+            <div class="text-muted-ent fs-sm">Collapse left navigation rail to icon-only view on desktop viewports.</div>
+          </div>
+          <div class="form-check form-switch m-0 flex-shrink-0">
+            <input class="form-check-input cursor-pointer" type="checkbox" role="switch" id="prefCompactSidebar" style="width: 40px; height: 22px;" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Keyboard Shortcuts</h2>
+          <p class="panel-subtitle">Faster navigation across risk queues</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="kv-row">
+          <span class="kv-key">Focus global customer search</span>
+          <span class="kv-val"><kbd>/</kbd> or <kbd>Ctrl</kbd> + <kbd>K</kbd></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Close detail drawer / mobile menu</span>
+          <span class="kv-val"><kbd>Esc</kbd></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- REST API Reference -->
+<div class="panel">
+  <div class="panel-header">
+    <div>
+      <h2 class="panel-title">REST API Endpoints</h2>
+      <p class="panel-subtitle">Structured JSON APIs with input validation and sanitized error responses</p>
+    </div>
+    <button type="button" class="btn-ent btn-ent-secondary btn-ent-sm" id="copyCurlBtn">
+      <i data-lucide="copy"></i> Copy cURL
+    </button>
+  </div>
+  <div class="panel-body">
+    <div class="table-responsive mb-3">
+      <table class="table-enterprise">
+        <thead>
+          <tr>
+            <th>Method</th>
+            <th>Endpoint</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="kpi-tag teal">POST</span></td>
+            <td><code>/api/predict</code></td>
+            <td>Score a single customer profile JSON payload and log anonymized event to SQLite.</td>
+          </tr>
+          <tr>
+            <td><span class="kpi-tag neutral">GET</span></td>
+            <td><code>/api/dashboard-data</code></td>
+            <td>Retrieve metrics, EDA summary, active thresholds, and portfolio analytics JSON.</td>
+          </tr>
+          <tr>
+            <td><span class="kpi-tag neutral">GET</span></td>
+            <td><code>/api/customers</code></td>
+            <td>Paginated, searchable customer risk registry (<code>?q=&amp;risk=&amp;geo=&amp;sort=&amp;page=</code>).</td>
+          </tr>
+          <tr>
+            <td><span class="kpi-tag neutral">GET</span></td>
+            <td><code>/api/history</code></td>
+            <td>Query SQLite prediction history (<code>?type=&amp;risk=&amp;q=&amp;limit=&amp;offset=</code>).</td>
+          </tr>
+          <tr>
+            <td><span class="kpi-tag neutral">GET/POST</span></td>
+            <td><code>/api/settings/thresholds</code></td>
+            <td>Read or update configurable High/Medium risk classification thresholds.</td>
+          </tr>
+          <tr>
+            <td><span class="kpi-tag neutral">GET</span></td>
+            <td><code>/health</code></td>
+            <td>Service health probe verifying loaded estimator artifact and version.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <pre class="code-block" id="curlSample">curl -X POST http://127.0.0.1:5000/api/predict \
+  -H "Content-Type: application/json" \
+  -d '{
+    "CreditScore": 540,
+    "Geography": "Germany",
+    "Gender": "Female",
+    "Age": 52,
+    "Tenure": 2,
+    "Balance": 142000,
+    "NumOfProducts": 3,
+    "HasCrCard": 0,
+    "IsActiveMember": 0,
+    "EstimatedSalary": 135000
+  }'</pre>
+  </div>
+</div>
+{% endblock %}

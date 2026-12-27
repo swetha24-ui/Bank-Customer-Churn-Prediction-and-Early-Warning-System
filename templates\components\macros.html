@@ -1,0 +1,53 @@
+{% macro kpi_card(label, value, icon, subtext='', tag='', tag_variant='neutral', icon_variant='') %}
+<div class="kpi-tile">
+  <div class="kpi-tile-head">
+    <span class="kpi-label">{{ label }}</span>
+    <span class="kpi-icon-box {{ icon_variant }}">
+      <i data-lucide="{{ icon }}"></i>
+    </span>
+  </div>
+  <div class="kpi-value">{{ value }}</div>
+  {% if subtext or tag %}
+  <div class="kpi-foot">
+    {% if tag %}<span class="kpi-tag {{ tag_variant }}">{{ tag }}</span>{% endif %}
+    {% if subtext %}<span>{{ subtext }}</span>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro risk_badge(level) %}
+  {% if level == 'High Risk' %}
+    <span class="risk-pill high">High Risk</span>
+  {% elif level == 'Medium Risk' %}
+    <span class="risk-pill medium">Medium Risk</span>
+  {% else %}
+    <span class="risk-pill low">Low Risk</span>
+  {% endif %}
+{% endmacro %}
+
+{% macro status_badge(label, variant='teal', icon='check-circle-2') %}
+<span class="status-badge {{ variant }}">
+  <i data-lucide="{{ icon }}"></i>
+  <span>{{ label }}</span>
+</span>
+{% endmacro %}
+
+{% macro empty_state(icon, title, description) %}
+<div class="empty-state">
+  <div class="empty-state-icon"><i data-lucide="{{ icon }}"></i></div>
+  <p class="empty-state-title">{{ title }}</p>
+  <p class="empty-state-desc">{{ description }}</p>
+</div>
+{% endmacro %}
+
+{% macro chart_figure_card(img_url, title, desc) %}
+<div class="chart-card-tile">
+  <div class="chart-thumb-wrap">
+    <img src="{{ img_url }}" alt="{{ title }}" data-title="{{ title }}" class="chart-thumb" loading="lazy" />
+    <span class="chart-zoom-hint"><i data-lucide="maximize-2"></i></span>
+  </div>
+  <div class="fw-semibold fs-13">{{ title }}</div>
+  <div class="text-muted-ent fs-sm">{{ desc }}</div>
+</div>
+{% endmacro %}

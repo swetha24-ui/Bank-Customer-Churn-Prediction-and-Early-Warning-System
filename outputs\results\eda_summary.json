@@ -1,0 +1,271 @@
+{
+  "shape": [
+    10000,
+    14
+  ],
+  "columns": [
+    "RowNumber",
+    "CustomerId",
+    "Surname",
+    "CreditScore",
+    "Geography",
+    "Gender",
+    "Age",
+    "Tenure",
+    "Balance",
+    "NumOfProducts",
+    "HasCrCard",
+    "IsActiveMember",
+    "EstimatedSalary",
+    "Exited"
+  ],
+  "dtypes": {
+    "RowNumber": "int64",
+    "CustomerId": "int64",
+    "Surname": "str",
+    "CreditScore": "int64",
+    "Geography": "str",
+    "Gender": "str",
+    "Age": "int64",
+    "Tenure": "int64",
+    "Balance": "float64",
+    "NumOfProducts": "int64",
+    "HasCrCard": "int64",
+    "IsActiveMember": "int64",
+    "EstimatedSalary": "float64",
+    "Exited": "int64"
+  },
+  "missing_values": {
+    "RowNumber": 0,
+    "CustomerId": 0,
+    "Surname": 0,
+    "CreditScore": 0,
+    "Geography": 0,
+    "Gender": 0,
+    "Age": 0,
+    "Tenure": 0,
+    "Balance": 0,
+    "NumOfProducts": 0,
+    "HasCrCard": 0,
+    "IsActiveMember": 0,
+    "EstimatedSalary": 0,
+    "Exited": 0
+  },
+  "total_missing": 0,
+  "duplicate_rows": 0,
+  "total_customers": 10000,
+  "retained_customers": 7963,
+  "churned_customers": 2037,
+  "churn_rate": 0.2037,
+  "numeric_summary": {
+    "CreditScore": {
+      "count": 10000.0,
+      "mean": 650.53,
+      "std": 96.65,
+      "min": 350.0,
+      "25%": 584.0,
+      "50%": 652.0,
+      "75%": 718.0,
+      "max": 850.0
+    },
+    "Age": {
+      "count": 10000.0,
+      "mean": 38.92,
+      "std": 10.49,
+      "min": 18.0,
+      "25%": 32.0,
+      "50%": 37.0,
+      "75%": 44.0,
+      "max": 92.0
+    },
+    "Tenure": {
+      "count": 10000.0,
+      "mean": 5.01,
+      "std": 2.89,
+      "min": 0.0,
+      "25%": 3.0,
+      "50%": 5.0,
+      "75%": 7.0,
+      "max": 10.0
+    },
+    "Balance": {
+      "count": 10000.0,
+      "mean": 76485.89,
+      "std": 62397.41,
+      "min": 0.0,
+      "25%": 0.0,
+      "50%": 97198.54,
+      "75%": 127644.24,
+      "max": 250898.09
+    },
+    "NumOfProducts": {
+      "count": 10000.0,
+      "mean": 1.53,
+      "std": 0.58,
+      "min": 1.0,
+      "25%": 1.0,
+      "50%": 1.0,
+      "75%": 2.0,
+      "max": 4.0
+    },
+    "HasCrCard": {
+      "count": 10000.0,
+      "mean": 0.71,
+      "std": 0.46,
+      "min": 0.0,
+      "25%": 0.0,
+      "50%": 1.0,
+      "75%": 1.0,
+      "max": 1.0
+    },
+    "IsActiveMember": {
+      "count": 10000.0,
+      "mean": 0.52,
+      "std": 0.5,
+      "min": 0.0,
+      "25%": 0.0,
+      "50%": 1.0,
+      "75%": 1.0,
+      "max": 1.0
+    },
+    "EstimatedSalary": {
+      "count": 10000.0,
+      "mean": 100090.24,
+      "std": 57510.49,
+      "min": 11.58,
+      "25%": 51002.11,
+      "50%": 100193.92,
+      "75%": 149388.25,
+      "max": 199992.48
+    }
+  },
+  "geography_stats": [
+    {
+      "geography": "France",
+      "total": 5014,
+      "churned": 810,
+      "retained": 4204,
+      "churn_rate": 16.15
+    },
+    {
+      "geography": "Germany",
+      "total": 2509,
+      "churned": 814,
+      "retained": 1695,
+      "churn_rate": 32.44
+    },
+    {
+      "geography": "Spain",
+      "total": 2477,
+      "churned": 413,
+      "retained": 2064,
+      "churn_rate": 16.67
+    }
+  ],
+  "gender_stats": [
+    {
+      "gender": "Female",
+      "total": 4543,
+      "churned": 1139,
+      "retained": 3404,
+      "churn_rate": 25.07
+    },
+    {
+      "gender": "Male",
+      "total": 5457,
+      "churned": 898,
+      "retained": 4559,
+      "churn_rate": 16.46
+    }
+  ],
+  "age_stats": [
+    {
+      "band": "18-29",
+      "total": 1641,
+      "churned": 124,
+      "churn_rate": 7.56
+    },
+    {
+      "band": "30-39",
+      "total": 4346,
+      "churned": 473,
+      "churn_rate": 10.88
+    },
+    {
+      "band": "40-49",
+      "total": 2618,
+      "churned": 806,
+      "churn_rate": 30.79
+    },
+    {
+      "band": "50-59",
+      "total": 869,
+      "churned": 487,
+      "churn_rate": 56.04
+    },
+    {
+      "band": "60+",
+      "total": 526,
+      "churned": 147,
+      "churn_rate": 27.95
+    }
+  ],
+  "product_stats": [
+    {
+      "products": 1,
+      "total": 5084,
+      "churned": 1409,
+      "churn_rate": 27.71
+    },
+    {
+      "products": 2,
+      "total": 4590,
+      "churned": 348,
+      "churn_rate": 7.58
+    },
+    {
+      "products": 3,
+      "total": 266,
+      "churned": 220,
+      "churn_rate": 82.71
+    },
+    {
+      "products": 4,
+      "total": 60,
+      "churned": 60,
+      "churn_rate": 100.0
+    }
+  ],
+  "activity_stats": [
+    {
+      "status": "Inactive",
+      "total": 4849,
+      "churned": 1302,
+      "churn_rate": 26.85
+    },
+    {
+      "status": "Active",
+      "total": 5151,
+      "churned": 735,
+      "churn_rate": 14.27
+    }
+  ],
+  "zero_balance_count": 3617,
+  "zero_balance_churn_rate": 13.82,
+  "avg_age_churned": 44.8,
+  "avg_age_retained": 37.4,
+  "avg_balance_churned": 91108.54,
+  "avg_balance_retained": 72745.3,
+  "charts": [
+    "churn_distribution.png",
+    "geography_churn.png",
+    "gender_churn.png",
+    "age_distribution.png",
+    "balance_analysis.png",
+    "credit_score_distribution.png",
+    "tenure_analysis.png",
+    "active_inactive_churn.png",
+    "correlation_heatmap.png",
+    "feature_relationship_analysis.png"
+  ]
+}

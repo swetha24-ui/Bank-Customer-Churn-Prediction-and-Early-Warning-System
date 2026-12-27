@@ -1,0 +1,664 @@
+{% extends "base.html" %}
+{% from "components/macros.html" import kpi_card, chart_figure_card %}
+
+{% block title %}Customer Analytics | ChurnGuard Banking AI{% endblock %}
+{% block page_section %}Analytics{% endblock %}
+{% block page_heading %}Customer Analytics{% endblock %}
+
+{% block content %}
+{% set total_accounts = eda.get('total_customers', 0) %}
+{% set p = portfolio if portfolio else (metrics.get('portfolio_risk_summary', {}) if metrics else {}) %}
+
+<div class="page-header-row">
+  <div>
+    <h1 class="page-header-title">Customer Analytics &amp; Risk Registry</h1>
+    <p class="page-header-subtitle">
+      Behavioral segmentation and searchable risk index across all {{ "{:,}".format(total_accounts) }} scored accounts.
+    </p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{{ url_for('model_performance') }}" class="btn-ent btn-ent-secondary">
+      <i data-lucide="activity"></i> Model Metrics
+    </a>
+    <a href="{{ url_for('batch_prediction') }}" class="btn-ent btn-ent-primary">
+      <i data-lucide="file-spreadsheet"></i> Batch Score
+    </a>
+  </div>
+</div>
+
+<!-- Key Analytical Insights -->
+<div class="kpi-grid-4 mb-4">
+  {{ kpi_card(
+    'Avg. Age (Churned)',
+    eda.get('avg_age_churned', 0) ~ ' yrs',
+    'calendar',
+    subtext='vs. ' ~ eda.get('avg_age_retained', 0) ~ ' yrs retained'
+  ) }}
+  {{ kpi_card(
+    'Avg. Balance (Churned)',
+    '$' ~ "{:,.0f}".format(eda.get('avg_balance_churned', 0)),
+    'wallet',
+    subtext='vs. $' ~ "{:,.0f}".format(eda.get('avg_balance_retained', 0)) ~ ' retained'
+  ) }}
+  {{ kpi_card(
+    'Avg. Predicted Risk',
+    analytics.get('avg_probability', 0) ~ '%',
+    'gauge',
+    icon_variant='teal',
+    subtext='across ' ~ "{:,}".format(total_accounts) ~ ' accounts'
+  ) }}
+  {{ kpi_card(
+    'Deposits at Risk (High)',
+    '$' ~ "{:,.0f}".format(analytics.get('balance_at_risk', 0)),
+    'shield-alert',
+    icon_variant='high',
+    subtext='accounts ≥ ' ~ high_threshold_pct ~ '% prob.'
+  ) }}
+</div>
+
+<!-- Additional Segment Insights: Gender, Active vs Inactive, Feature Importance -->
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">By Gender</h2>
+          <p class="panel-subtitle">Actual churn rate (%)</p>
+        </div>
+      </div>
+      <div class="panel-body"><div class="chart-box-sm"><canvas id="genderSegChart"></canvas></div></div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Active vs. Inactive</h2>
+          <p class="panel-subtitle">Actual churn rate (%)</p>
+        </div>
+      </div>
+      <div class="panel-body"><div class="chart-box-sm"><canvas id="activeSegChart"></canvas></div></div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Top Feature Importance</h2>
+          <p class="panel-subtitle">{{ metrics.get('best_model', 'Champion') }} relative weight (%)</p>
+        </div>
+      </div>
+      <div class="panel-body"><div class="chart-box-sm"><canvas id="analyticsFiChart"></canvas></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- Segment Charts Grid -->
+<div class="row g-3 mb-4">
+  <div class="col-md-6 col-xl-3">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">By Geography</h2>
+          <p class="panel-subtitle">Actual churn rate (%)</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="chart-box-sm"><canvas id="geoSegChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">By Age Band</h2>
+          <p class="panel-subtitle">Actual churn rate (%)</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="chart-box-sm"><canvas id="ageSegChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">By Product Count</h2>
+          <p class="panel-subtitle">Actual churn rate (%)</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="chart-box-sm"><canvas id="prodSegChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">By Balance Tier</h2>
+          <p class="panel-subtitle">Actual churn rate (%)</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="chart-box-sm"><canvas id="balSegChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Interactive Searchable Customer Risk Registry (live /api/customers) -->
+<div class="panel mb-4">
+  <div class="panel-header">
+    <div>
+      <h2 class="panel-title">Customer Risk Registry</h2>
+      <p class="panel-subtitle">Click any row to open account details &amp; retention guidance</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <div class="segmented-tabs" id="registryRiskTabs" role="tablist" aria-label="Filter by risk tier">
+        <button type="button" class="seg-btn {% if initial_risk == 'ALL' %}active{% endif %}" data-risk-tab="ALL">
+          All <span class="seg-count">{{ "{:,}".format(total_accounts) }}</span>
+        </button>
+        <button type="button" class="seg-btn {% if initial_risk == 'High Risk' %}active{% endif %}" data-risk-tab="High Risk">
+          High <span class="seg-count">{{ "{:,}".format(p.get('high_risk', 0)) }}</span>
+        </button>
+        <button type="button" class="seg-btn {% if initial_risk == 'Medium Risk' %}active{% endif %}" data-risk-tab="Medium Risk">
+          Medium <span class="seg-count">{{ "{:,}".format(p.get('medium_risk', 0)) }}</span>
+        </button>
+        <button type="button" class="seg-btn {% if initial_risk == 'Low Risk' %}active{% endif %}" data-risk-tab="Low Risk">
+          Low <span class="seg-count">{{ "{:,}".format(p.get('low_risk', 0)) }}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel-body-compact border-bottom border-subtle bg-subtle">
+    <div class="row g-2 align-items-center">
+      <div class="col-md-5">
+        <input
+          type="search"
+          id="registrySearch"
+          class="form-control-ent"
+          value="{{ initial_q }}"
+          placeholder="Search by Customer ID, surname, or geography..."
+        />
+      </div>
+      <div class="col-6 col-md-2">
+        <select id="registryGeo" class="form-select-ent" aria-label="Filter by region">
+          <option value="ALL" {% if initial_geo == 'ALL' %}selected{% endif %}>All Regions</option>
+          <option value="France" {% if initial_geo == 'France' %}selected{% endif %}>France</option>
+          <option value="Germany" {% if initial_geo == 'Germany' %}selected{% endif %}>Germany</option>
+          <option value="Spain" {% if initial_geo == 'Spain' %}selected{% endif %}>Spain</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-3">
+        <select id="registrySort" class="form-select-ent" aria-label="Sort customer records">
+          <option value="Churn_Probability:desc">Sort: Highest Risk First</option>
+          <option value="Churn_Probability:asc">Sort: Lowest Risk First</option>
+          <option value="Balance:desc">Sort: Highest Balance</option>
+          <option value="Balance:asc">Sort: Lowest Balance</option>
+          <option value="Age:desc">Sort: Oldest Customers</option>
+          <option value="CreditScore:asc">Sort: Lowest Credit Score</option>
+        </select>
+      </div>
+      <div class="col-12 col-md-2 d-flex justify-content-md-end gap-2">
+        <span class="kpi-tag neutral tabular-nums align-self-center" id="registryTotalBadge">Loading...</span>
+        <button type="button" id="registryResetBtn" class="btn-ent btn-ent-secondary btn-ent-sm">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table-enterprise" id="registryTable">
+      <thead>
+        <tr>
+          <th class="sortable" data-sort="CustomerId">Customer <span class="sort-indicator">↕</span></th>
+          <th>Region</th>
+          <th class="sortable" data-sort="Age">Age / Gender <span class="sort-indicator">↕</span></th>
+          <th>Products</th>
+          <th>Status</th>
+          <th class="sortable" data-sort="Balance">Balance <span class="sort-indicator">↕</span></th>
+          <th class="sortable sorted" data-sort="Churn_Probability">Probability <span class="sort-indicator">↓</span></th>
+          <th>Risk Tier</th>
+          <th class="text-end">Action</th>
+        </tr>
+      </thead>
+      <tbody id="registryTableBody"></tbody>
+    </table>
+  </div>
+
+  <div class="panel-footer d-flex flex-wrap justify-content-between align-items-center gap-2 fs-sm">
+    <span class="text-muted-ent tabular-nums" id="registryPageInfo">Showing —</span>
+    <div class="d-flex align-items-center gap-2">
+      <button type="button" class="btn-ent btn-ent-secondary btn-ent-sm" id="registryPrevBtn" disabled>
+        <i data-lucide="chevron-left"></i> Previous
+      </button>
+      <span class="text-muted-ent tabular-nums px-1" id="registryPageNum">Page 1</span>
+      <button type="button" class="btn-ent btn-ent-secondary btn-ent-sm" id="registryNextBtn" disabled>
+        Next <i data-lucide="chevron-right"></i>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Exploratory Visualizations Gallery -->
+<div class="panel">
+  <div class="panel-header">
+    <div>
+      <h2 class="panel-title">Exploratory Data Analysis Figures</h2>
+      <p class="panel-subtitle">Generated from <code>dataset/Churn_Modelling.csv</code> — click any figure to enlarge</p>
+    </div>
+    <span class="kpi-tag neutral">{{ eda_charts|length }} figures</span>
+  </div>
+  <div class="panel-body">
+    <div class="row g-3">
+      {% for chart in eda_charts %}
+        <div class="col-md-6 col-xl-4">
+          {{ chart_figure_card(url_for('serve_chart', filename=chart.file), chart.title, chart.desc) }}
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Slide-Over Customer Detail Drawer -->
+<div class="drawer-backdrop" id="customerDrawerBackdrop"></div>
+<aside class="detail-drawer" id="customerDetailDrawer" aria-label="Customer details" aria-hidden="true">
+  <div class="drawer-head">
+    <div>
+      <div class="d-flex align-items-center gap-2">
+        <h2 class="h6 fw-semibold mb-0" id="drawerName">Customer Details</h2>
+        <span id="drawerRiskBadge"></span>
+      </div>
+      <div class="fs-xs text-muted-ent tabular-nums mt-1" id="drawerIdMeta">ID —</div>
+    </div>
+    <button type="button" class="btn-close" id="drawerCloseBtn" aria-label="Close drawer"></button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+  <div class="drawer-foot">
+    <button type="button" class="btn-ent btn-ent-secondary" id="drawerCloseFootBtn">Close</button>
+    <a href="{{ url_for('predict') }}" class="btn-ent btn-ent-primary" id="drawerInspectLink">
+      <i data-lucide="external-link"></i> Open in Risk Scorer
+    </a>
+  </div>
+</aside>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const eda = {{ eda | tojson }};
+    const analytics = {{ analytics | tojson }};
+
+    if (typeof Chart !== "undefined") {
+      ChurnGuardCharts.applyDefaults();
+
+      const makeBar = (id, labels, values, colors) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        new Chart(el, {
+          type: "bar",
+          data: {
+            labels,
+            datasets: [{
+              label: "Churn Rate (%)",
+              data: values,
+              backgroundColor: colors,
+              borderRadius: 5,
+              maxBarThickness: 36,
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                ...ChurnGuardCharts.tooltipOptions(),
+                callbacks: { label: (c) => `${c.parsed.y.toFixed(2)}% churn` }
+              }
+            },
+            scales: {
+              x: { grid: { display: false } },
+              y: { beginAtZero: true, grid: { color: "#EEF2F6" }, ticks: { callback: v => v + "%" } }
+            }
+          }
+        });
+      };
+
+      const geo = eda.geography_stats || [];
+      makeBar("geoSegChart", geo.map(d => d.geography), geo.map(d => d.churn_rate), geo.map(d => d.churn_rate >= 25 ? "#DC2626" : "#0D9488"));
+
+      const age = eda.age_stats || [];
+      makeBar("ageSegChart", age.map(d => d.band), age.map(d => d.churn_rate), age.map(d => d.churn_rate >= 40 ? "#DC2626" : d.churn_rate >= 25 ? "#D97706" : "#0D9488"));
+
+      const prod = eda.product_stats || [];
+      makeBar("prodSegChart", prod.map(d => `${d.products} prod`), prod.map(d => d.churn_rate), prod.map(d => d.churn_rate >= 50 ? "#DC2626" : d.churn_rate >= 20 ? "#D97706" : "#059669"));
+
+      const bal = analytics.balance_stats || [];
+      makeBar("balSegChart", bal.map(d => d.band), bal.map(d => d.churn_rate), "#10243A");
+
+      const gender = eda.gender_stats || [];
+      makeBar("genderSegChart", gender.map(d => d.gender), gender.map(d => d.churn_rate), ["#0D9488", "#10243A"]);
+
+      const act = eda.activity_stats || [];
+      makeBar("activeSegChart", act.map(d => d.status), act.map(d => d.churn_rate), act.map(d => d.status === "Inactive" ? "#DC2626" : "#059669"));
+
+      const bestName = {{ metrics.get('best_model', 'XGBoost') | tojson }};
+      const fiItems = (({{ metrics | tojson }}.models || {})[bestName]?.feature_importance || []).slice(0, 6).reverse();
+      const fiEl = document.getElementById("analyticsFiChart");
+      if (fiEl && fiItems.length) {
+        new Chart(fiEl, {
+          type: "bar",
+          data: {
+            labels: fiItems.map(d => d.feature),
+            datasets: [{ data: fiItems.map(d => +(d.importance * 100).toFixed(2)), backgroundColor: "#0D9488", borderRadius: 4, maxBarThickness: 18 }]
+          },
+          options: {
+            indexAxis: "y",
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false }, tooltip: { ...ChurnGuardCharts.tooltipOptions(), callbacks: { label: c => `${c.parsed.x.toFixed(2)}%` } } },
+            scales: { x: { beginAtZero: true, grid: { color: "#EEF2F6" }, ticks: { callback: v => v + "%" } }, y: { grid: { display: false } } }
+          }
+        });
+      }
+    }
+
+    // Live paginated & sortable Customer Risk Registry
+    const state = {
+      page: 1,
+      perPage: 12,
+      pages: 1,
+      risk: {{ initial_risk | tojson }},
+      sort: "Churn_Probability",
+      order: "desc",
+      rowsById: {},
+    };
+
+    const els = {
+      search: document.getElementById("registrySearch"),
+      geo: document.getElementById("registryGeo"),
+      sort: document.getElementById("registrySort"),
+      reset: document.getElementById("registryResetBtn"),
+      body: document.getElementById("registryTableBody"),
+      badge: document.getElementById("registryTotalBadge"),
+      info: document.getElementById("registryPageInfo"),
+      pageNum: document.getElementById("registryPageNum"),
+      prev: document.getElementById("registryPrevBtn"),
+      next: document.getElementById("registryNextBtn"),
+      tabs: document.querySelectorAll("[data-risk-tab]"),
+      sortableHeaders: document.querySelectorAll("#registryTable th.sortable"),
+      drawer: document.getElementById("customerDetailDrawer"),
+      drawerBackdrop: document.getElementById("customerDrawerBackdrop"),
+      drawerName: document.getElementById("drawerName"),
+      drawerRiskBadge: document.getElementById("drawerRiskBadge"),
+      drawerIdMeta: document.getElementById("drawerIdMeta"),
+      drawerBody: document.getElementById("drawerBody"),
+      drawerInspectLink: document.getElementById("drawerInspectLink"),
+    };
+
+    const riskBadgeHtml = (lvl) => {
+      if (lvl === "High Risk") return '<span class="risk-pill high">High Risk</span>';
+      if (lvl === "Medium Risk") return '<span class="risk-pill medium">Medium Risk</span>';
+      return '<span class="risk-pill low">Low Risk</span>';
+    };
+
+    const probColor = (lvl) => lvl === "High Risk" ? "#DC2626" : lvl === "Medium Risk" ? "#D97706" : "#059669";
+
+    const buildInspectUrl = (r) => {
+      const p = new URLSearchParams({
+        CreditScore: r.CreditScore, Geography: r.Geography, Gender: r.Gender,
+        Age: r.Age, Tenure: r.Tenure, Balance: r.Balance, NumOfProducts: r.NumOfProducts,
+        HasCrCard: r.HasCrCard, IsActiveMember: r.IsActiveMember, EstimatedSalary: r.EstimatedSalary,
+      });
+      return `/predict?${p.toString()}`;
+    };
+
+    const renderSkeleton = () => {
+      els.body.innerHTML = Array.from({ length: 6 }).map(() => `
+        <tr>
+          <td><span class="skeleton-bar" style="width:92px;"></span></td>
+          <td><span class="skeleton-bar" style="width:58px;"></span></td>
+          <td><span class="skeleton-bar" style="width:74px;"></span></td>
+          <td><span class="skeleton-bar" style="width:28px;"></span></td>
+          <td><span class="skeleton-bar" style="width:54px;"></span></td>
+          <td><span class="skeleton-bar" style="width:78px;"></span></td>
+          <td><span class="skeleton-bar" style="width:108px;"></span></td>
+          <td><span class="skeleton-bar" style="width:72px;"></span></td>
+          <td class="text-end"><span class="skeleton-bar" style="width:54px;"></span></td>
+        </tr>
+      `).join("");
+    };
+
+    const updateSortIndicators = () => {
+      els.sortableHeaders.forEach((th) => {
+        const col = th.getAttribute("data-sort");
+        const ind = th.querySelector(".sort-indicator");
+        if (col === state.sort) {
+          th.classList.add("sorted");
+          if (ind) ind.textContent = state.order === "asc" ? "↑" : "↓";
+        } else {
+          th.classList.remove("sorted");
+          if (ind) ind.textContent = "↕";
+        }
+      });
+    };
+
+    const openDrawer = (r) => {
+      const color = probColor(r.Risk_Level);
+      els.drawerName.textContent = r.Surname || "Customer Account";
+      els.drawerRiskBadge.innerHTML = riskBadgeHtml(r.Risk_Level);
+      els.drawerIdMeta.textContent = `ID ${r.CustomerId} · ${r.Geography} · ${r.Gender}, ${r.Age} yrs`;
+      els.drawerInspectLink.href = buildInspectUrl(r);
+
+      els.drawerBody.innerHTML = `
+        <div class="panel p-3 mb-3 bg-subtle">
+          <div class="d-flex justify-content-between align-items-baseline mb-2">
+            <span class="fs-sm text-muted-ent fw-medium">Predicted Churn Probability</span>
+            <span class="fw-bold tabular-nums" style="font-size: 22px; color: ${color};">${Number(r.Churn_Probability).toFixed(2)}%</span>
+          </div>
+          <div class="prob-bar-track" style="height: 7px;">
+            <div class="prob-bar-fill" style="width: ${Number(r.Churn_Probability)}%; background: ${color};"></div>
+          </div>
+          <div class="d-flex justify-content-between mt-2 fs-xs text-muted-ent">
+            <span>Outcome: <strong>${Number(r.Predicted_Churn) === 1 ? "Likely to Churn" : "Likely to Retain"}</strong></span>
+            <span>Actual: <strong>${Number(r.Exited) === 1 ? "Churned" : "Retained"}</strong></span>
+          </div>
+        </div>
+
+        <h3 class="section-heading">Account Snapshot</h3>
+        <div class="mb-3">
+          <div class="kv-row"><span class="kv-key">Account Balance</span><span class="kv-val tabular-nums">$${Number(r.Balance).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span></div>
+          <div class="kv-row"><span class="kv-key">Estimated Salary</span><span class="kv-val tabular-nums">$${Number(r.EstimatedSalary).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span></div>
+          <div class="kv-row"><span class="kv-key">Credit Score</span><span class="kv-val tabular-nums">${escapeHtml(r.CreditScore)}</span></div>
+          <div class="kv-row"><span class="kv-key">Tenure</span><span class="kv-val tabular-nums">${escapeHtml(r.Tenure)} years</span></div>
+          <div class="kv-row"><span class="kv-key">Products Held</span><span class="kv-val tabular-nums">${escapeHtml(r.NumOfProducts)}</span></div>
+          <div class="kv-row"><span class="kv-key">Credit Card</span><span class="kv-val">${Number(r.HasCrCard) === 1 ? "Yes" : "No"}</span></div>
+          <div class="kv-row"><span class="kv-key">Active Member</span><span class="kv-val">${Number(r.IsActiveMember) === 1 ? '<span class="kpi-tag low">Active</span>' : '<span class="kpi-tag neutral">Inactive</span>'}</span></div>
+        </div>
+
+        <h3 class="section-heading">Recommended Retention Action</h3>
+        <div class="action-item">
+          <span class="action-item-index">1</span>
+          <span>${escapeHtml(r.Recommended_Action || "Open in Risk Scorer for full driver explanation and playbook.")}</span>
+        </div>
+      `;
+
+      els.drawer.classList.add("open");
+      els.drawer.setAttribute("aria-hidden", "false");
+      els.drawerBackdrop.classList.add("open");
+    };
+
+    const closeDrawer = () => {
+      els.drawer.classList.remove("open");
+      els.drawer.setAttribute("aria-hidden", "true");
+      els.drawerBackdrop.classList.remove("open");
+    };
+
+    document.getElementById("drawerCloseBtn").addEventListener("click", closeDrawer);
+    document.getElementById("drawerCloseFootBtn").addEventListener("click", closeDrawer);
+    els.drawerBackdrop.addEventListener("click", closeDrawer);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+
+    async function loadRegistry() {
+      const params = new URLSearchParams({
+        q: els.search.value.trim(),
+        risk: state.risk,
+        geo: els.geo.value,
+        sort: state.sort,
+        order: state.order,
+        page: state.page,
+        per_page: state.perPage,
+      });
+
+      renderSkeleton();
+      updateSortIndicators();
+
+      try {
+        const res = await fetch(`/api/customers?${params.toString()}`);
+        if (!res.ok) throw new Error(`Request failed (${res.status}). Unable to fetch customer records.`);
+        const data = await res.json();
+        state.pages = Math.max(1, data.pages || 1);
+        state.rowsById = {};
+        els.badge.textContent = `${data.total.toLocaleString()} records`;
+        els.pageNum.textContent = `Page ${data.page} of ${state.pages}`;
+
+        if (!data.rows.length) {
+          els.body.innerHTML = `
+            <tr>
+              <td colspan="9">
+                <div class="empty-state">
+                  <p class="empty-state-title">No matching customers found</p>
+                  <p class="empty-state-desc mb-3">Try broadening your search query or clearing the active risk and region filters.</p>
+                  <button type="button" class="btn-ent btn-ent-secondary btn-ent-sm" id="emptyResetBtn">Clear Filters</button>
+                </div>
+              </td>
+            </tr>
+          `;
+          const eb = document.getElementById("emptyResetBtn");
+          if (eb) eb.addEventListener("click", resetFilters);
+          els.info.textContent = "Showing 0 of 0";
+        } else {
+          const startIdx = (data.page - 1) * data.per_page + 1;
+          const endIdx = Math.min(data.total, data.page * data.per_page);
+          els.info.textContent = `Showing ${startIdx.toLocaleString()}–${endIdx.toLocaleString()} of ${data.total.toLocaleString()}`;
+
+          els.body.innerHTML = data.rows.map((r) => {
+            state.rowsById[r.CustomerId] = r;
+            const color = probColor(r.Risk_Level);
+            return `
+              <tr class="row-clickable" data-cid="${escapeHtml(r.CustomerId)}">
+                <td>
+                  <div class="fw-semibold">${escapeHtml(r.Surname)}</div>
+                  <div class="text-muted-ent fs-xs tabular-nums">ID ${escapeHtml(r.CustomerId)}</div>
+                </td>
+                <td>${escapeHtml(r.Geography)}</td>
+                <td class="tabular-nums">${escapeHtml(r.Age)} &middot; ${escapeHtml(r.Gender)}</td>
+                <td class="tabular-nums">${escapeHtml(r.NumOfProducts)}</td>
+                <td>${Number(r.IsActiveMember) === 1 ? '<span class="kpi-tag low">Active</span>' : '<span class="kpi-tag neutral">Inactive</span>'}</td>
+                <td class="tabular-nums">$${Number(r.Balance).toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
+                <td>
+                  <div class="prob-bar-wrap">
+                    <div class="prob-bar-track"><div class="prob-bar-fill" style="width:${Number(r.Churn_Probability)}%; background:${color};"></div></div>
+                    <span class="fw-semibold tabular-nums fs-sm w-prob-label">${Number(r.Churn_Probability).toFixed(1)}%</span>
+                  </div>
+                </td>
+                <td>${riskBadgeHtml(r.Risk_Level)}</td>
+                <td class="text-end">
+                  <a href="${buildInspectUrl(r)}" class="btn-ent btn-ent-secondary btn-ent-sm" onclick="event.stopPropagation();">Inspect</a>
+                </td>
+              </tr>
+            `;
+          }).join("");
+
+          els.body.querySelectorAll("tr.row-clickable").forEach((tr) => {
+            tr.addEventListener("click", () => {
+              const record = state.rowsById[tr.getAttribute("data-cid")];
+              if (record) openDrawer(record);
+            });
+          });
+        }
+
+        els.prev.disabled = data.page <= 1;
+        els.next.disabled = data.page >= state.pages;
+      } catch (err) {
+        els.body.innerHTML = `
+          <tr>
+            <td colspan="9">
+              <div class="empty-state">
+                <p class="empty-state-title text-risk-high">Could not load customer records</p>
+                <p class="empty-state-desc mb-3">${escapeHtml(err.message)}</p>
+                <button type="button" class="btn-ent btn-ent-secondary btn-ent-sm" id="retryRegistryBtn">Retry</button>
+              </div>
+            </td>
+          </tr>
+        `;
+        const rb = document.getElementById("retryRegistryBtn");
+        if (rb) rb.addEventListener("click", loadRegistry);
+      }
+    }
+
+    const resetFilters = () => {
+      els.search.value = "";
+      state.risk = "ALL";
+      state.sort = "Churn_Probability";
+      state.order = "desc";
+      els.geo.value = "ALL";
+      els.sort.value = "Churn_Probability:desc";
+      els.tabs.forEach(t => t.classList.toggle("active", t.getAttribute("data-risk-tab") === "ALL"));
+      state.page = 1;
+      loadRegistry();
+    };
+
+    let debounceTimer;
+    els.search.addEventListener("input", () => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => { state.page = 1; loadRegistry(); }, 220);
+    });
+
+    els.geo.addEventListener("change", () => { state.page = 1; loadRegistry(); });
+    els.sort.addEventListener("change", () => {
+      const [col, ord] = els.sort.value.split(":");
+      state.sort = col;
+      state.order = ord;
+      state.page = 1;
+      loadRegistry();
+    });
+
+    els.tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        els.tabs.forEach(t => t.classList.remove("active"));
+        tab.classList.add("active");
+        state.risk = tab.getAttribute("data-risk-tab");
+        state.page = 1;
+        loadRegistry();
+      });
+    });
+
+    els.sortableHeaders.forEach((th) => {
+      th.addEventListener("click", () => {
+        const col = th.getAttribute("data-sort");
+        if (state.sort === col) {
+          state.order = state.order === "desc" ? "asc" : "desc";
+        } else {
+          state.sort = col;
+          state.order = col === "CustomerId" ? "asc" : "desc";
+        }
+        const opt = `${state.sort}:${state.order}`;
+        if (Array.from(els.sort.options).some(o => o.value === opt)) els.sort.value = opt;
+        state.page = 1;
+        loadRegistry();
+      });
+    });
+
+    els.reset.addEventListener("click", resetFilters);
+    els.prev.addEventListener("click", () => { if (state.page > 1) { state.page -= 1; loadRegistry(); } });
+    els.next.addEventListener("click", () => { if (state.page < state.pages) { state.page += 1; loadRegistry(); } });
+
+    loadRegistry();
+  });
+</script>
+{% endblock %}

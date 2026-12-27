@@ -1,0 +1,99 @@
+<aside class="sidebar" id="appSidebar" aria-label="Primary navigation">
+  <div class="sidebar-brand">
+    <a href="{{ url_for('index') }}" class="brand-link">
+      <span class="brand-mark">
+        <i data-lucide="shield-check"></i>
+      </span>
+      <span class="brand-text">
+        <span class="brand-name">ChurnGuard</span>
+        <span class="brand-sub">Banking AI Platform</span>
+      </span>
+    </a>
+    <button
+      type="button"
+      class="sidebar-collapse-btn"
+      id="sidebarCollapseBtn"
+      title="Collapse or expand sidebar"
+      aria-label="Toggle sidebar"
+      aria-expanded="true"
+    >
+      <i data-lucide="panel-left-close"></i>
+    </button>
+  </div>
+
+  <nav class="sidebar-nav">
+    <div>
+      <div class="nav-section-label">Analytics</div>
+      <ul class="sidebar-menu">
+        <li class="sidebar-item">
+          <a href="{{ url_for('index') }}" class="{% if request.endpoint == 'index' %}active{% endif %}" title="Overview">
+            <i data-lucide="layout-dashboard"></i>
+            <span>Overview</span>
+          </a>
+        </li>
+        <li class="sidebar-item">
+          <a href="{{ url_for('analytics') }}" class="{% if request.endpoint == 'analytics' %}active{% endif %}" title="Customer Analytics">
+            <i data-lucide="users"></i>
+            <span>Customer Analytics</span>
+            {% if global_high_risk_count %}
+              <span class="sidebar-badge" title="High-risk accounts">{{ "{:,}".format(global_high_risk_count) }}</span>
+            {% endif %}
+          </a>
+        </li>
+      </ul>
+    </div>
+
+    <div>
+      <div class="nav-section-label">Risk Scoring</div>
+      <ul class="sidebar-menu">
+        <li class="sidebar-item">
+          <a href="{{ url_for('predict') }}" class="{% if request.endpoint == 'predict' %}active{% endif %}" title="Individual Prediction">
+            <i data-lucide="user-check"></i>
+            <span>Individual Prediction</span>
+          </a>
+        </li>
+        <li class="sidebar-item">
+          <a href="{{ url_for('batch_prediction') }}" class="{% if request.endpoint == 'batch_prediction' %}active{% endif %}" title="Batch Prediction">
+            <i data-lucide="file-spreadsheet"></i>
+            <span>Batch Prediction</span>
+          </a>
+        </li>
+        <li class="sidebar-item">
+          <a href="{{ url_for('history') }}" class="{% if request.endpoint == 'history' %}active{% endif %}" title="Prediction History">
+            <i data-lucide="history"></i>
+            <span>Prediction History</span>
+          </a>
+        </li>
+      </ul>
+    </div>
+
+    <div>
+      <div class="nav-section-label">Governance</div>
+      <ul class="sidebar-menu">
+        <li class="sidebar-item">
+          <a href="{{ url_for('model_performance') }}" class="{% if request.endpoint == 'model_performance' %}active{% endif %}" title="Model Performance">
+            <i data-lucide="activity"></i>
+            <span>Model Performance</span>
+          </a>
+        </li>
+        <li class="sidebar-item">
+          <a href="{{ url_for('settings') }}" class="{% if request.endpoint == 'settings' %}active{% endif %}" title="Settings">
+            <i data-lucide="settings"></i>
+            <span>Settings</span>
+          </a>
+        </li>
+      </ul>
+    </div>
+  </nav>
+
+  <div class="sidebar-footer">
+    <a href="{{ url_for('model_performance') }}" class="model-status-pill" title="Active production classifier: {{ global_best_model }}">
+      <span class="status-dot"></span>
+      <span class="model-status-meta">
+        <span class="model-status-title">{{ global_best_model }} Active</span>
+        <span class="model-status-sub">Production Pipeline</span>
+      </span>
+    </a>
+  </div>
+</aside>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>

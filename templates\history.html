@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% from "components/macros.html" import kpi_card, risk_badge, empty_state %}
+
+{% block title %}Prediction History | ChurnGuard Banking AI{% endblock %}
+{% block page_section %}Risk Scoring{% endblock %}
+{% block page_heading %}Prediction History{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+  <div>
+    <h1 class="page-header-title">Prediction Audit History</h1>
+    <p class="page-header-subtitle">
+      Persistent SQLite audit log of individual and batch scoring events (anonymized — no customer names or raw IDs stored).
+    </p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a
+      href="{{ url_for('export_history_csv', type=filter_type, risk=filter_risk, q=filter_q) }}"
+      class="btn-ent btn-ent-secondary"
+    >
+      <i data-lucide="download"></i> Export History CSV
+    </a>
+    <a href="{{ url_for('predict') }}" class="btn-ent btn-ent-primary">
+      <i data-lucide="user-plus"></i> New Assessment
+    </a>
+  </div>
+</div>
+
+<!-- Summary KPI Row -->
+<div class="kpi-grid-4 mb-4">
+  {{ kpi_card('Total Scoring Events', "{:,}".format(summary.get('total_events', 0)), 'history') }}
+  {{ kpi_card('Individual Checks', "{:,}".format(summary.get('individual_count', 0)), 'user-check', icon_variant='teal') }}
+  {{ kpi_card('Batch Uploads', "{:,}".format(summary.get('batch_count', 0)), 'file-spreadsheet', subtext="{:,}".format(summary.get('total_records_scored', 0)) ~ ' total records') }}
+  {{ kpi_card('High-Risk Flagged', "{:,}".format(summary.get('total_high_risk', 0)), 'alert-octagon', icon_variant='high') }}
+</div>
+
+<!-- Filterable History Table -->
+<div class="panel">
+  <div class="panel-header">
+    <div>
+      <h2 class="panel-title">Stored Scoring Events</h2>
+      <p class="panel-subtitle">Backed by <code>instance/churn_history.db</code></p>
+    </div>
+    <span class="kpi-tag neutral tabular-nums">{{ "{:,}".format(total) }} events</span>
+  </div>
+
+  <div class="panel-body-compact border-bottom border-subtle bg-subtle">
+    <form method="GET" action="{{ url_for('history') }}" class="row g-2 align-items-center">
+      <div class="col-md-5">
+        <input
+          type="search"
+          name="q"
+          class="form-control-ent"
+          value="{{ filter_q }}"
+          placeholder="Search by region, source, filename, or model..."
+        />
+      </div>
+      <div class="col-6 col-md-2">
+        <select name="type" class="form-select-ent" aria-label="Filter by event type">
+          <option value="ALL" {% if filter_type == 'ALL' %}selected{% endif %}>All Types</option>
+          <option value="individual" {% if filter_type == 'individual' %}selected{% endif %}>Individual</option>
+          <option value="batch" {% if filter_type == 'batch' %}selected{% endif %}>Batch CSV</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-3">
+        <select name="risk" class="form-select-ent" aria-label="Filter by risk level">
+          <option value="ALL" {% if filter_risk == 'ALL' %}selected{% endif %}>All Risk Tiers</option>
+          <option value="High Risk" {% if filter_risk == 'High Risk' %}selected{% endif %}>High Risk</option>
+          <option value="Medium Risk" {% if filter_risk == 'Medium Risk' %}selected{% endif %}>Medium Risk</option>
+          <option value="Low Risk" {% if filter_risk == 'Low Risk' %}selected{% endif %}>Low Risk</option>
+        </select>
+      </div>
+      <div class="col-12 col-md-2 d-flex justify-content-md-end gap-2">
+        <button type="submit" class="btn-ent btn-ent-primary btn-ent-sm">Filter</button>
+        <a href="{{ url_for('history') }}" class="btn-ent btn-ent-secondary btn-ent-sm">Reset</a>
+      </div>
+    </form>
+  </div>
+
+  {% if rows %}
+    <div class="table-responsive">
+      <table class="table-enterprise">
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>Type</th>
+            <th>Profile / File</th>
+            <th>Records</th>
+            <th>Model</th>
+            <th>Probability</th>
+            <th>Risk Tier</th>
+            <th class="text-end">Export</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in rows %}
+            {% set pcolor = 'var(--risk-high)' if r.risk_level == 'High Risk' else ('var(--risk-medium)' if r.risk_level == 'Medium Risk' else 'var(--risk-low)') %}
+            <tr>
+              <td class="tabular-nums text-muted-ent fs-sm">{{ r.created_at }}</td>
+              <td>
+                {% if r.event_type == 'batch' %}
+                  <span class="kpi-tag navy">Batch</span>
+                {% else %}
+                  <span class="kpi-tag teal">Individual</span>
+                {% endif %}
+              </td>
+              <td>
+                <div class="fw-semibold fs-12-5">{{ r.reference_label }}</div>
+                <div class="fs-xs text-muted-ent">
+                  {% if r.event_type == 'batch' %}
+                    H: {{ r.high_risk_count }} &middot; M: {{ r.medium_risk_count }} &middot; L: {{ r.low_risk_count }}
+                  {% else %}
+                    {{ r.source }}{% if r.balance is not none %} &middot; ${{ "{:,.0f}".format(r.balance) }}{% endif %}{% if r.num_products %} &middot; {{ r.num_products }} prod{% endif %}
+                  {% endif %}
+                </div>
+              </td>
+              <td class="tabular-nums">{{ "{:,}".format(r.record_count) }}</td>
+              <td class="fs-sm">{{ r.model_used }}</td>
+              <td>
+                <div class="prob-bar-wrap">
+                  <div class="prob-bar-track">
+                    <div class="prob-bar-fill" style="width: {{ r.churn_probability }}%; background-color: {{ pcolor }};"></div>
+                  </div>
+                  <span class="fw-semibold tabular-nums fs-sm w-prob-label">{{ "%.1f"|format(r.churn_probability) }}%</span>
+                </div>
+              </td>
+              <td>{{ risk_badge(r.risk_level) }}</td>
+              <td class="text-end">
+                {% if r.download_token %}
+                  <a href="{{ url_for('download_batch_results', token=r.download_token) }}" class="btn-ent btn-ent-secondary btn-ent-sm">
+                    <i data-lucide="download"></i> CSV
+                  </a>
+                {% else %}
+                  <span class="text-muted-ent fs-xs">—</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    {{ empty_state('history', 'No prediction history yet', 'Run an individual risk assessment or upload a batch CSV to record anonymized scoring events here.') }}
+  {% endif %}
+</div>
+{% endblock %}

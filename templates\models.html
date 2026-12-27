@@ -1,0 +1,374 @@
+{% extends "base.html" %}
+{% from "components/macros.html" import kpi_card, status_badge, empty_state, chart_figure_card %}
+
+{% block title %}Model Performance | ChurnGuard Banking AI{% endblock %}
+{% block page_section %}Governance{% endblock %}
+{% block page_heading %}Model Performance{% endblock %}
+
+{% block content %}
+{% set models_map = metrics.get('models', {}) if metrics else {} %}
+{% set best_name = metrics.get('best_model', 'N/A') if metrics else 'N/A' %}
+{% set ds = metrics.get('dataset', {}) if metrics else {} %}
+{% set thresholds = metrics.get('risk_thresholds', {}) if metrics else {} %}
+
+<div class="page-header-row">
+  <div>
+    <h1 class="page-header-title">Model Evaluation &amp; Governance</h1>
+    <p class="page-header-subtitle">
+      Random Forest vs. XGBoost benchmark on 80:20 stratified hold-out split ({{ "{:,}".format(ds.get('test_size', 2000)) }} test records).
+    </p>
+  </div>
+  {{ status_badge('Champion: ' ~ best_name, variant='teal', icon='award') }}
+</div>
+
+{% if models_map %}
+  <!-- Governance Metadata Strip -->
+  <div class="meta-strip mb-4">
+    <div class="meta-strip-cell">
+      <div class="meta-strip-label">Training / Test Split</div>
+      <div class="meta-strip-value">{{ "{:,}".format(ds.get('train_size', 0)) }} / {{ "{:,}".format(ds.get('test_size', 0)) }}</div>
+    </div>
+    <div class="meta-strip-cell">
+      <div class="meta-strip-label">Actual Churn Rate</div>
+      <div class="meta-strip-value">{{ ds.get('actual_churn_rate', 0) }}%</div>
+    </div>
+    <div class="meta-strip-cell">
+      <div class="meta-strip-label">Cross-Validation</div>
+      <div class="meta-strip-value">5-Fold Stratified</div>
+    </div>
+    <div class="meta-strip-cell">
+      <div class="meta-strip-label">Risk Thresholds</div>
+      <div class="meta-strip-value">Med &ge;{{ thresholds.get('medium', 40) }}% &middot; High &ge;{{ thresholds.get('high', 70) }}%</div>
+    </div>
+  </div>
+
+  <!-- Champion Metrics KPI Row -->
+  {% if best_metrics %}
+  <div class="kpi-grid-5 mb-4">
+    {{ kpi_card('Accuracy', "%.2f"|format(best_metrics.accuracy * 100) ~ '%', 'target', icon_variant='teal', tag='Target ≥ 85%', tag_variant='low' if best_metrics.accuracy >= 0.85 else 'medium') }}
+    {{ kpi_card('Precision', "%.2f"|format(best_metrics.precision * 100) ~ '%', 'crosshair', subtext='Churn class (1)') }}
+    {{ kpi_card('Recall', "%.2f"|format(best_metrics.recall * 100) ~ '%', 'radar', subtext='Churn class (1)') }}
+    {{ kpi_card('F1-Score', "%.2f"|format(best_metrics.f1_score * 100) ~ '%', 'layers', subtext='Harmonic mean') }}
+    {{ kpi_card('ROC-AUC', "%.4f"|format(best_metrics.roc_auc), 'activity', icon_variant='low', tag='Target ≥ 0.85', tag_variant='low' if best_metrics.roc_auc >= 0.85 else 'medium') }}
+  </div>
+  {% endif %}
+
+  <!-- Head-to-Head Comparison Table -->
+  <div class="panel mb-4">
+    <div class="panel-header">
+      <div>
+        <h2 class="panel-title">Random Forest vs. XGBoost Comparison</h2>
+        <p class="panel-subtitle">Hold-out metrics and 5-Fold Stratified Cross-Validation stability</p>
+      </div>
+      <span class="kpi-tag neutral">Updated {{ metrics.get('generated_at', 'N/A') }}</span>
+    </div>
+    <div class="table-responsive">
+      <table class="table-enterprise">
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Status</th>
+            <th>Accuracy</th>
+            <th>Precision</th>
+            <th>Recall</th>
+            <th>F1-Score</th>
+            <th>ROC-AUC</th>
+            <th>Composite</th>
+            <th>5-Fold CV Accuracy</th>
+            <th>5-Fold CV ROC-AUC</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for name, m in models_map.items() %}
+            <tr>
+              <td class="fw-semibold">{{ name }}</td>
+              <td>
+                {% if name == best_name %}
+                  <span class="kpi-tag teal">Champion</span>
+                {% else %}
+                  <span class="kpi-tag neutral">Baseline</span>
+                {% endif %}
+              </td>
+              <td class="tabular-nums fw-semibold">{{ "%.2f"|format(m.accuracy * 100) }}%</td>
+              <td class="tabular-nums">{{ "%.2f"|format(m.precision * 100) }}%</td>
+              <td class="tabular-nums">{{ "%.2f"|format(m.recall * 100) }}%</td>
+              <td class="tabular-nums">{{ "%.2f"|format(m.f1_score * 100) }}%</td>
+              <td class="tabular-nums fw-semibold">{{ "%.4f"|format(m.roc_auc) }}</td>
+              <td class="tabular-nums">{{ "%.4f"|format(m.get('composite_score', 0)) }}</td>
+              <td class="tabular-nums">{{ "%.2f"|format(m.cv_5fold.accuracy.mean * 100) }}% &plusmn; {{ "%.2f"|format(m.cv_5fold.accuracy.std * 100) }}%</td>
+              <td class="tabular-nums">{{ "%.4f"|format(m.cv_5fold.roc_auc.mean) }} &plusmn; {{ "%.4f"|format(m.cv_5fold.roc_auc.std) }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if metrics.get('selection_rationale') %}
+      <div class="panel-footer fs-12-5 text-secondary-ent">
+        <strong style="color: var(--text-primary);">Selection Rationale:</strong> {{ metrics.selection_rationale }}
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Interactive Charts: Grouped Metrics + ROC Curves -->
+  <div class="row g-3 mb-4">
+    <div class="col-lg-6">
+      <div class="panel h-100">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Metric Comparison</h2>
+            <p class="panel-subtitle">Hold-out test set scores (%)</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="chart-box-lg"><canvas id="modelMetricsChart"></canvas></div>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-6">
+      <div class="panel h-100">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">ROC Curves</h2>
+            <p class="panel-subtitle">True Positive Rate vs. False Positive Rate across decision thresholds</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="chart-box-lg"><canvas id="modelRocChart"></canvas></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confusion Matrices (Both Models, Exact Data) -->
+  <div class="row g-3 mb-4">
+    {% for name, m in models_map.items() %}
+      {% set cm = m.confusion_matrix %}
+      {% set actual_neg = cm.tn + cm.fp %}
+      {% set actual_pos = cm.fn + cm.tp %}
+      <div class="col-lg-6">
+        <div class="panel h-100">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Confusion Matrix &mdash; {{ name }}</h2>
+              <p class="panel-subtitle">Hold-out test set ({{ "{:,}".format(actual_neg + actual_pos) }} samples)</p>
+            </div>
+            {% if name == best_name %}<span class="kpi-tag teal">Active</span>{% endif %}
+          </div>
+          <div class="panel-body">
+            <div class="cm-grid">
+              <div></div>
+              <div class="cm-header">Pred. Retained (0)</div>
+              <div class="cm-header">Pred. Churned (1)</div>
+
+              <div class="cm-header cm-header-row">Actual 0<br><span class="text-muted-ent fw-normal">n={{ "{:,}".format(actual_neg) }}</span></div>
+              <div class="cm-cell tp-tn">
+                <div class="cm-cell-count">{{ "{:,}".format(cm.tn) }}</div>
+                <div class="cm-cell-pct">{{ "%.1f"|format(cm.tn / actual_neg * 100) }}%</div>
+                <div class="cm-cell-tag">True Neg</div>
+              </div>
+              <div class="cm-cell fp-fn">
+                <div class="cm-cell-count">{{ "{:,}".format(cm.fp) }}</div>
+                <div class="cm-cell-pct">{{ "%.1f"|format(cm.fp / actual_neg * 100) }}%</div>
+                <div class="cm-cell-tag">False Pos</div>
+              </div>
+
+              <div class="cm-header cm-header-row">Actual 1<br><span class="text-muted-ent fw-normal">n={{ "{:,}".format(actual_pos) }}</span></div>
+              <div class="cm-cell fp-fn">
+                <div class="cm-cell-count">{{ "{:,}".format(cm.fn) }}</div>
+                <div class="cm-cell-pct">{{ "%.1f"|format(cm.fn / actual_pos * 100) }}%</div>
+                <div class="cm-cell-tag">False Neg</div>
+              </div>
+              <div class="cm-cell tp-tn">
+                <div class="cm-cell-count">{{ "{:,}".format(cm.tp) }}</div>
+                <div class="cm-cell-pct">{{ "%.1f"|format(cm.tp / actual_pos * 100) }}%</div>
+                <div class="cm-cell-tag">True Pos</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  <!-- Feature Importance Switcher -->
+  <div class="panel mb-4">
+    <div class="panel-header">
+      <div>
+        <h2 class="panel-title">Feature Importance Analysis</h2>
+        <p class="panel-subtitle">Relative predictor contribution across trained tree ensembles</p>
+      </div>
+      <div class="segmented-tabs" role="tablist" aria-label="Select model for feature importance">
+        {% for name in models_map.keys() %}
+          <button
+            type="button"
+            class="seg-btn fi-toggle-btn {% if name == best_name %}active{% endif %}"
+            data-model-name="{{ name }}"
+          >
+            {{ name }}
+          </button>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="chart-box-lg"><canvas id="fiInteractiveChart"></canvas></div>
+    </div>
+  </div>
+{% else %}
+  <div class="panel mb-4">
+    {{ empty_state('activity', 'No model metrics available', 'Run python train.py to train Random Forest and XGBoost and generate evaluation artifacts.') }}
+  </div>
+{% endif %}
+
+<!-- Saved Static Evaluation Figures -->
+<div class="panel">
+  <div class="panel-header">
+    <div>
+      <h2 class="panel-title">Saved Evaluation Reports</h2>
+      <p class="panel-subtitle">High-resolution Matplotlib/Seaborn figures exported to <code>outputs/charts/</code></p>
+    </div>
+    <span class="kpi-tag neutral">{{ eval_charts|length }} figures</span>
+  </div>
+  <div class="panel-body">
+    <div class="row g-3">
+      {% for chart in eval_charts %}
+        <div class="col-md-6 col-xl-4">
+          {{ chart_figure_card(url_for('serve_chart', filename=chart.file), chart.title, chart.desc) }}
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% if models_map %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    if (typeof Chart === "undefined") return;
+    ChurnGuardCharts.applyDefaults();
+
+    const metrics = {{ metrics | tojson }};
+    const models = metrics.models || {};
+    const names = Object.keys(models);
+
+    // 1. Grouped Metric Bar Chart
+    const keys = ["accuracy", "precision", "recall", "f1_score", "roc_auc"];
+    const labels = ["Accuracy", "Precision", "Recall", "F1-Score", "ROC-AUC"];
+    new Chart(document.getElementById("modelMetricsChart"), {
+      type: "bar",
+      data: {
+        labels,
+        datasets: names.map((name, i) => ({
+          label: name,
+          data: keys.map(k => +(models[name][k] * 100).toFixed(2)),
+          backgroundColor: i === 0 ? "#10243A" : "#0D9488",
+          borderRadius: 5,
+          maxBarThickness: 28,
+        }))
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: "top", align: "end", labels: { boxWidth: 10, usePointStyle: true } },
+          tooltip: {
+            ...ChurnGuardCharts.tooltipOptions(),
+            callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y.toFixed(2)}%` }
+          }
+        },
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true, max: 100, grid: { color: "#EEF2F6" }, ticks: { callback: v => v + "%" } }
+        }
+      }
+    });
+
+    // 2. ROC Curves
+    const rocSets = names.map((name, i) => ({
+      label: `${name} (AUC ${models[name].roc_auc.toFixed(4)})`,
+      data: models[name].roc_curve.fpr.map((x, idx) => ({ x, y: models[name].roc_curve.tpr[idx] })),
+      borderColor: i === 0 ? "#10243A" : "#0D9488",
+      borderWidth: 2,
+      pointRadius: 0,
+      pointHoverRadius: 4,
+      tension: 0.15,
+    }));
+    rocSets.push({
+      label: "Random Baseline (0.5000)",
+      data: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+      borderColor: "#CBD5E1",
+      borderDash: [5, 5],
+      borderWidth: 1.5,
+      pointRadius: 0,
+    });
+    new Chart(document.getElementById("modelRocChart"), {
+      type: "line",
+      data: { datasets: rocSets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        parsing: false,
+        plugins: {
+          legend: { position: "bottom", labels: { boxWidth: 10, usePointStyle: true } },
+          tooltip: {
+            ...ChurnGuardCharts.tooltipOptions(),
+            callbacks: { label: (c) => `${c.dataset.label.split(" (")[0]} — FPR ${c.parsed.x.toFixed(3)}, TPR ${c.parsed.y.toFixed(3)}` }
+          }
+        },
+        scales: {
+          x: { type: "linear", min: 0, max: 1, grid: { color: "#EEF2F6" }, title: { display: true, text: "False Positive Rate" } },
+          y: { type: "linear", min: 0, max: 1, grid: { color: "#EEF2F6" }, title: { display: true, text: "True Positive Rate" } },
+        }
+      }
+    });
+
+    // 3. Interactive Feature Importance Chart
+    let fiChart = null;
+    const renderFI = (modelName) => {
+      const m = models[modelName];
+      if (!m) return;
+      const items = (m.feature_importance || []).slice().reverse();
+      if (fiChart) fiChart.destroy();
+      fiChart = new Chart(document.getElementById("fiInteractiveChart"), {
+        type: "bar",
+        data: {
+          labels: items.map(d => d.feature),
+          datasets: [{
+            label: `${modelName} Importance (%)`,
+            data: items.map(d => +(d.importance * 100).toFixed(2)),
+            backgroundColor: items.map((_, idx) => idx >= items.length - 3 ? "#0D9488" : "#10243A"),
+            borderRadius: 4,
+            maxBarThickness: 22,
+          }]
+        },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              ...ChurnGuardCharts.tooltipOptions(),
+              callbacks: { label: (c) => `${c.parsed.x.toFixed(2)}% relative importance` }
+            }
+          },
+          scales: {
+            x: { beginAtZero: true, grid: { color: "#EEF2F6" }, ticks: { callback: v => v + "%" } },
+            y: { grid: { display: false } }
+          }
+        }
+      });
+    };
+
+    renderFI(metrics.best_model || names[0]);
+    document.querySelectorAll(".fi-toggle-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".fi-toggle-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderFI(btn.getAttribute("data-model-name"));
+      });
+    });
+  });
+</script>
+{% endif %}
+{% endblock %}

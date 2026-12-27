@@ -1,0 +1,71 @@
+{
+  "version": "2.0.0",
+  "model_name": "XGBoost",
+  "estimator_class": "XGBClassifier",
+  "trained_at": "2026-12-21 09:35 UTC",
+  "dataset": {
+    "total_customers": 10000,
+    "actual_churned": 2037,
+    "actual_retained": 7963,
+    "actual_churn_rate": 20.37,
+    "train_size": 8000,
+    "test_size": 2000
+  },
+  "features": [
+    "CreditScore",
+    "Geography",
+    "Gender",
+    "Age",
+    "Tenure",
+    "Balance",
+    "NumOfProducts",
+    "HasCrCard",
+    "IsActiveMember",
+    "EstimatedSalary"
+  ],
+  "encodings": {
+    "Geography": {
+      "France": 0,
+      "Germany": 1,
+      "Spain": 2
+    },
+    "Gender": {
+      "Female": 0,
+      "Male": 1
+    }
+  },
+  "metrics": {
+    "accuracy": 0.852,
+    "precision": 0.6398,
+    "recall": 0.6241,
+    "f1_score": 0.6318,
+    "roc_auc": 0.8544,
+    "cv_5fold": {
+      "accuracy": {
+        "mean": 0.8491,
+        "std": 0.0092
+      },
+      "precision": {
+        "mean": 0.6395,
+        "std": 0.0197
+      },
+      "recall": {
+        "mean": 0.5926,
+        "std": 0.0416
+      },
+      "f1": {
+        "mean": 0.6149,
+        "std": 0.0308
+      },
+      "roc_auc": {
+        "mean": 0.8572,
+        "std": 0.0132
+      }
+    }
+  },
+  "risk_thresholds": {
+    "high": 0.7,
+    "medium": 0.4
+  },
+  "selection_rationale": "XGBoost achieved the highest balanced score across Recall, Precision, F1-score, and ROC-AUC (composite=0.6875, Recall=0.6241, Precision=0.6398, F1=0.6318, ROC-AUC=0.8544), outperforming Random Forest (composite=0.6826, Recall=0.7101, Precision=0.5463, F1=0.6175, ROC-AUC=0.8567)."
+}

@@ -1,0 +1,344 @@
+{% extends "base.html" %}
+{% from "components/macros.html" import risk_badge, empty_state %}
+
+{% block title %}Individual Prediction | ChurnGuard Banking AI{% endblock %}
+{% block page_section %}Risk Scoring{% endblock %}
+{% block page_heading %}Individual Prediction{% endblock %}
+
+{% block content %}
+<div class="page-header-row no-print">
+  <div>
+    <h1 class="page-header-title">Individual Customer Risk Assessment</h1>
+    <p class="page-header-subtitle">
+      Compute real-time churn probability, driver explanation, and retention actions using <strong>{{ best_model }}</strong>.
+    </p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <button type="button" class="btn-ent btn-ent-secondary" data-sample-profile="low">
+      <span class="dot low"></span> Low-Risk Preset
+    </button>
+    <button type="button" class="btn-ent btn-ent-secondary" data-sample-profile="medium">
+      <span class="dot medium"></span> Medium-Risk Preset
+    </button>
+    <button type="button" class="btn-ent btn-ent-secondary" data-sample-profile="high">
+      <span class="dot high"></span> High-Risk Preset
+    </button>
+  </div>
+</div>
+
+{% if request.method == 'GET' and request.args %}
+  <div class="alert-ent info no-print" role="status">
+    <i data-lucide="info"></i>
+    <div>
+      <strong>Account loaded from registry.</strong> Review the pre-filled profile below and click <strong>Run Risk Assessment</strong> to score it live with <strong>{{ best_model }}</strong>.
+    </div>
+  </div>
+{% endif %}
+
+{% if errors %}
+  <div class="alert-ent danger" role="alert">
+    <i data-lucide="alert-circle"></i>
+    <div>
+      <strong>Validation failed — please review the following fields:</strong>
+      <ul class="mb-0 mt-1 ps-3">
+        {% for err in errors %}<li>{{ err }}</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+{% endif %}
+
+<div class="row g-3">
+  <!-- Structured Customer Input Form -->
+  <div class="col-lg-7">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Customer Profile Parameters</h2>
+          <p class="panel-subtitle">All 10 model features are validated against training bounds</p>
+        </div>
+        <a href="{{ url_for('predict') }}" class="btn-ent btn-ent-secondary btn-ent-sm no-print">
+          <i data-lucide="rotate-ccw"></i> Reset
+        </a>
+      </div>
+      <div class="panel-body">
+        <form method="POST" id="predictionForm" novalidate>
+          <!-- Section 1: Demographics & Credit -->
+          <div class="mb-4">
+            <h3 class="section-heading">Demographics &amp; Credit</h3>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label for="Geography" class="form-label-ent">Geography</label>
+                <select class="form-select-ent" id="Geography" name="Geography" required>
+                  <option value="France" {% if form_values.Geography == 'France' %}selected{% endif %}>France</option>
+                  <option value="Germany" {% if form_values.Geography == 'Germany' %}selected{% endif %}>Germany</option>
+                  <option value="Spain" {% if form_values.Geography == 'Spain' %}selected{% endif %}>Spain</option>
+                </select>
+              </div>
+              <div class="col-md-6">
+                <label for="Gender" class="form-label-ent">Gender</label>
+                <select class="form-select-ent" id="Gender" name="Gender" required>
+                  <option value="Female" {% if form_values.Gender == 'Female' %}selected{% endif %}>Female</option>
+                  <option value="Male" {% if form_values.Gender == 'Male' %}selected{% endif %}>Male</option>
+                </select>
+              </div>
+              <div class="col-md-6">
+                <label for="Age" class="form-label-ent">Age</label>
+                <div class="input-addon-wrap">
+                  <input type="number" class="form-control-ent tabular-nums has-suffix" id="Age" name="Age" min="18" max="100" step="1" value="{{ form_values.Age }}" required />
+                  <span class="input-suffix">yrs</span>
+                </div>
+                <div class="form-hint">Valid range: 18–100 years</div>
+              </div>
+              <div class="col-md-6">
+                <label for="CreditScore" class="form-label-ent">Credit Score</label>
+                <input type="number" class="form-control-ent tabular-nums" id="CreditScore" name="CreditScore" min="300" max="900" step="1" value="{{ form_values.CreditScore }}" required />
+                <div class="form-hint">Valid range: 300–900</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section 2: Financial Profile -->
+          <div class="mb-4">
+            <h3 class="section-heading">Financial Profile</h3>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label for="Balance" class="form-label-ent">Account Balance</label>
+                <div class="input-addon-wrap">
+                  <span class="input-prefix">$</span>
+                  <input type="number" class="form-control-ent tabular-nums has-prefix" id="Balance" name="Balance" min="0" max="1000000" step="0.01" value="{{ form_values.Balance }}" required />
+                </div>
+                <div class="form-hint">Enter 0 for zero-balance accounts</div>
+              </div>
+              <div class="col-md-6">
+                <label for="EstimatedSalary" class="form-label-ent">Estimated Annual Salary</label>
+                <div class="input-addon-wrap">
+                  <span class="input-prefix">$</span>
+                  <input type="number" class="form-control-ent tabular-nums has-prefix" id="EstimatedSalary" name="EstimatedSalary" min="0" max="1000000" step="0.01" value="{{ form_values.EstimatedSalary }}" required />
+                </div>
+                <div class="form-hint">Annual gross income estimate (USD)</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section 3: Relationship & Engagement -->
+          <div class="mb-4">
+            <h3 class="section-heading">Relationship &amp; Engagement</h3>
+            <div class="row g-3">
+              <div class="col-md-3 col-6">
+                <label for="Tenure" class="form-label-ent">Tenure</label>
+                <div class="input-addon-wrap">
+                  <input type="number" class="form-control-ent tabular-nums has-suffix" id="Tenure" name="Tenure" min="0" max="15" step="1" value="{{ form_values.Tenure }}" required />
+                  <span class="input-suffix">yrs</span>
+                </div>
+              </div>
+              <div class="col-md-3 col-6">
+                <label for="NumOfProducts" class="form-label-ent">Products Held</label>
+                <input type="number" class="form-control-ent tabular-nums" id="NumOfProducts" name="NumOfProducts" min="1" max="10" step="1" value="{{ form_values.NumOfProducts }}" required />
+              </div>
+              <div class="col-md-3 col-6">
+                <label for="HasCrCard" class="form-label-ent">Credit Card</label>
+                <select class="form-select-ent" id="HasCrCard" name="HasCrCard" required>
+                  <option value="1" {% if form_values.HasCrCard|string == '1' %}selected{% endif %}>Yes</option>
+                  <option value="0" {% if form_values.HasCrCard|string == '0' %}selected{% endif %}>No</option>
+                </select>
+              </div>
+              <div class="col-md-3 col-6">
+                <label for="IsActiveMember" class="form-label-ent">Active Member</label>
+                <select class="form-select-ent" id="IsActiveMember" name="IsActiveMember" required>
+                  <option value="1" {% if form_values.IsActiveMember|string == '1' %}selected{% endif %}>Active</option>
+                  <option value="0" {% if form_values.IsActiveMember|string == '0' %}selected{% endif %}>Inactive</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="loading-overlay mb-3 no-print" id="predictLoadingState">
+            <span class="spinner-border spinner-border-sm"></span> Running preprocessing pipeline &amp; {{ best_model }} inference...
+          </div>
+
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-3 border-top border-subtle no-print">
+            <span class="text-muted-ent fs-sm">Scored via saved <code>preprocessor.pkl</code> &amp; <code>best_model.pkl</code></span>
+            <button type="submit" id="predictSubmitBtn" class="btn-ent btn-ent-primary">
+              <i data-lucide="shield-check"></i> Run Risk Assessment
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Risk Output Panel -->
+  <div class="col-lg-5">
+    <div class="panel h-100 d-flex flex-column">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Assessment Result</h2>
+          <p class="panel-subtitle">Calibrated score, tier &amp; retention playbook</p>
+        </div>
+        {% if result %}{{ risk_badge(result.risk_level) }}{% endif %}
+      </div>
+
+      <div class="panel-body flex-grow-1 d-flex flex-column">
+        {% if result %}
+          {% set tier_key = 'high' if result.risk_level == 'High Risk' else ('medium' if result.risk_level == 'Medium Risk' else 'low') %}
+          {% set tier_color = '#DC2626' if tier_key == 'high' else ('#D97706' if tier_key == 'medium' else '#059669') %}
+          {% set needle_deg = -90 + (result.churn_probability * 1.8) %}
+
+          <!-- Precision SVG Semi-Circular Gauge -->
+          <div class="svg-gauge-wrap mb-3">
+            <svg class="svg-gauge" viewBox="0 0 280 158" role="img" aria-label="Churn probability gauge: {{ '%.1f'|format(result.churn_probability) }} percent">
+              <!-- Track Background -->
+              <path d="M 30 140 A 110 110 0 0 1 250 140" fill="none" stroke="#EEF2F6" stroke-width="18" stroke-linecap="butt" />
+              <!-- Low Zone: 0% to 40% (-180deg to -108deg) -->
+              <path d="M 30 140 A 110 110 0 0 1 106.01 35.38" fill="none" stroke="#059669" stroke-width="14" stroke-linecap="butt" opacity="0.92" />
+              <!-- Medium Zone: 40% to 70% (-108deg to -54deg) -->
+              <path d="M 106.01 35.38 A 110 110 0 0 1 204.66 51.01" fill="none" stroke="#D97706" stroke-width="14" stroke-linecap="butt" opacity="0.92" />
+              <!-- High Zone: 70% to 100% (-54deg to 0deg) -->
+              <path d="M 204.66 51.01 A 110 110 0 0 1 250 140" fill="none" stroke="#DC2626" stroke-width="14" stroke-linecap="butt" opacity="0.92" />
+              <!-- Subtle Inner Ring -->
+              <path d="M 52 140 A 88 88 0 0 1 228 140" fill="none" stroke="#E5E7EB" stroke-width="1" stroke-dasharray="3 4" />
+              <!-- Calibrated Threshold Labels -->
+              <text x="16" y="152" font-size="10" fill="#64748B" font-family="Inter, sans-serif" font-weight="500">0%</text>
+              <text x="89" y="21" font-size="10" fill="#64748B" font-family="Inter, sans-serif" font-weight="500">40%</text>
+              <text x="206" y="38" font-size="10" fill="#64748B" font-family="Inter, sans-serif" font-weight="500">70%</text>
+              <text x="246" y="152" font-size="10" fill="#64748B" font-family="Inter, sans-serif" font-weight="500">100%</text>
+              <!-- Needle -->
+              <g class="svg-gauge-needle" id="gaugeNeedle" data-target-deg="{{ '%.2f'|format(needle_deg) }}" style="transform: rotate(-90deg);">
+                <line x1="140" y1="140" x2="140" y2="54" stroke="#10243A" stroke-width="3" stroke-linecap="round" />
+              </g>
+              <circle cx="140" cy="140" r="8" fill="#10243A" />
+              <circle cx="140" cy="140" r="3.5" fill="#FFFFFF" />
+            </svg>
+            <div class="gauge-readout">
+              <div class="gauge-number" style="color: {{ tier_color }};">{{ "%.1f"|format(result.churn_probability) }}%</div>
+              <div class="gauge-label">Churn Probability &middot; <strong>{{ result.prediction_label }}</strong></div>
+              <div class="mt-2">
+                <span class="kpi-tag navy">Model: {{ result.model_used }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="alert-ent info py-2 px-3 mb-3 fs-xs" role="note">
+            <i data-lucide="info" style="width: 14px; height: 14px;"></i>
+            <span>{{ result.disclaimer }}</span>
+          </div>
+
+          <!-- Profile Snapshot -->
+          <div class="snapshot-grid mb-3">
+            <div class="snapshot-cell">
+              <div class="snapshot-label">Region / Age</div>
+              <div class="snapshot-val">{{ result.customer.Geography }}, {{ result.customer.Age }}y</div>
+            </div>
+            <div class="snapshot-cell">
+              <div class="snapshot-label">Balance</div>
+              <div class="snapshot-val">${{ "{:,.0f}".format(result.customer.Balance|float) }}</div>
+            </div>
+            <div class="snapshot-cell">
+              <div class="snapshot-label">Products</div>
+              <div class="snapshot-val">{{ result.customer.NumOfProducts }} &middot; {{ 'Active' if result.customer.IsActiveMember|int == 1 else 'Inactive' }}</div>
+            </div>
+          </div>
+
+          <!-- SLA Ownership Grid -->
+          <div class="sla-grid mb-3">
+            <div class="sla-cell">
+              <div class="sla-cell-label">Priority</div>
+              <div class="sla-cell-val">{{ result.priority }}</div>
+            </div>
+            <div class="sla-cell">
+              <div class="sla-cell-label">Response SLA</div>
+              <div class="sla-cell-val">{{ result.sla }}</div>
+            </div>
+            <div class="sla-cell sla-cell-span">
+              <div class="sla-cell-label">Assigned Owner</div>
+              <div class="sla-cell-val">{{ result.owner }}</div>
+            </div>
+          </div>
+
+          <p class="text-secondary-ent fs-12-5 mb-3">{{ result.summary }}</p>
+
+          <!-- Risk Explanation -->
+          <div class="mb-3">
+            <h3 class="section-heading">Risk Explanation &amp; Drivers</h3>
+            <div class="d-flex flex-column gap-2">
+              {% for driver in result.drivers %}
+                <div class="driver-item">
+                  <span class="driver-dot {{ tier_key }}"></span>
+                  <span>{{ driver }}</span>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+
+          <!-- Retention Playbook -->
+          <div class="mb-3">
+            <h3 class="section-heading">Recommended Retention Actions</h3>
+            <div class="d-flex flex-column gap-2">
+              {% for rec in result.recommendations %}
+                <div class="action-item">
+                  <span class="action-item-index">{{ loop.index }}</span>
+                  <span>{{ rec }}</span>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+
+          <!-- Export Actions -->
+          <div class="mt-auto pt-3 border-top border-subtle d-flex justify-content-end gap-2 no-print">
+            <button type="button" class="btn-ent btn-ent-secondary btn-ent-sm" id="copyResultJsonBtn">
+              <i data-lucide="copy"></i> Copy JSON
+            </button>
+            <button type="button" class="btn-ent btn-ent-navy btn-ent-sm" onclick="window.print();">
+              <i data-lucide="printer"></i> Print Report
+            </button>
+          </div>
+          <script type="application/json" id="predictionResultJson">{{ result | tojson }}</script>
+        {% else %}
+          <div class="flex-grow-1 d-flex flex-column justify-content-center py-4">
+            {{ empty_state('user-check', 'No customer scored yet', 'Enter account parameters or select a risk preset above, then click Run Risk Assessment to generate a live score and retention playbook.') }}
+            <div class="d-flex justify-content-center gap-2 mt-4 flex-wrap">
+              <span class="risk-pill high">High &ge;{{ high_threshold_pct }}%</span>
+              <span class="risk-pill medium">Medium {{ medium_threshold_pct }}–{{ high_threshold_pct - 1 }}%</span>
+              <span class="risk-pill low">Low &lt;{{ medium_threshold_pct }}%</span>
+            </div>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% if result %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    // Smoothly animate SVG needle to exact probability angle
+    const needle = document.getElementById("gaugeNeedle");
+    if (needle) {
+      const targetDeg = needle.getAttribute("data-target-deg");
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          needle.style.transform = `rotate(${targetDeg}deg)`;
+        }, 60);
+      });
+    }
+
+    // Copy structured result JSON with toast feedback
+    const copyBtn = document.getElementById("copyResultJsonBtn");
+    const jsonEl = document.getElementById("predictionResultJson");
+    if (copyBtn && jsonEl) {
+      copyBtn.addEventListener("click", async () => {
+        try {
+          const pretty = JSON.stringify(JSON.parse(jsonEl.textContent), null, 2);
+          await navigator.clipboard.writeText(pretty);
+          if (window.showToast) window.showToast("Assessment JSON copied to clipboard");
+        } catch {
+          if (window.showToast) window.showToast("Could not copy to clipboard");
+        }
+      });
+    }
+  });
+</script>
+{% endif %}
+{% endblock %}

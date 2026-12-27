@@ -1,0 +1,330 @@
+{% extends "base.html" %}
+{% from "components/macros.html" import kpi_card, risk_badge, empty_state %}
+
+{% block title %}Overview | ChurnGuard Banking AI{% endblock %}
+{% block page_section %}Analytics{% endblock %}
+{% block page_heading %}Overview{% endblock %}
+
+{% block content %}
+{% set p = portfolio if portfolio else (metrics.get('portfolio_risk_summary', {}) if metrics else {}) %}
+{% set ds = metrics.get('dataset', {}) if metrics else {} %}
+{% set best_name = metrics.get('best_model', 'N/A') if metrics else 'N/A' %}
+{% set best_m = metrics.get('models', {}).get(best_name, {}) if metrics else {} %}
+{% set total_c = p.get('total_customers', ds.get('total_customers', 0)) %}
+{% set high_c = p.get('high_risk', 0) %}
+{% set med_c = p.get('medium_risk', 0) %}
+{% set low_c = p.get('low_risk', 0) %}
+{% set high_pct = "%.1f"|format((high_c / total_c * 100) if total_c else 0) %}
+{% set med_pct = "%.1f"|format((med_c / total_c * 100) if total_c else 0) %}
+{% set low_pct = "%.1f"|format((low_c / total_c * 100) if total_c else 0) %}
+
+<!-- Page Header -->
+<div class="page-header-row">
+  <div>
+    <h1 class="page-header-title">Portfolio Risk Overview</h1>
+    <p class="page-header-subtitle">
+      Live churn exposure scored by <strong>{{ best_name }}</strong>
+      {% if best_m %}&middot; Accuracy {{ "%.2f"|format(best_m.accuracy * 100) }}% &middot; Recall {{ "%.2f"|format(best_m.recall * 100) }}%{% endif %}
+      &middot; Trained {{ metrics.get('generated_at', 'N/A') }}
+    </p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{{ url_for('batch_prediction') }}" class="btn-ent btn-ent-secondary">
+      <i data-lucide="upload"></i> Upload Batch CSV
+    </a>
+    <a href="{{ url_for('predict') }}" class="btn-ent btn-ent-primary">
+      <i data-lucide="user-plus"></i> Score Customer
+    </a>
+  </div>
+</div>
+
+<!-- 6-Column Executive KPI Row -->
+<div class="kpi-grid-6 mb-4">
+  {{ kpi_card(
+    label='Total Customers',
+    value="{:,}".format(total_c),
+    icon='users',
+    tag="Churn " ~ ds.get('actual_churn_rate', 0) ~ "%",
+    tag_variant='neutral'
+  ) }}
+  {{ kpi_card(
+    label='Predicted Churn',
+    value="{:,}".format(p.get('predicted_churn', 0)),
+    icon='trending-down',
+    icon_variant='teal',
+    tag=p.get('predicted_churn_rate', 0) ~ "%",
+    tag_variant='teal'
+  ) }}
+  {{ kpi_card(
+    label='High-Risk Tier',
+    value="{:,}".format(high_c),
+    icon='alert-octagon',
+    icon_variant='high',
+    tag=high_pct ~ "%",
+    tag_variant='high',
+    subtext='≥' ~ high_threshold_pct ~ '%'
+  ) }}
+  {{ kpi_card(
+    label='Medium-Risk Tier',
+    value="{:,}".format(med_c),
+    icon='alert-triangle',
+    icon_variant='medium',
+    tag=med_pct ~ "%",
+    tag_variant='medium',
+    subtext=medium_threshold_pct ~ '–' ~ (high_threshold_pct - 1) ~ '%'
+  ) }}
+  {{ kpi_card(
+    label='Low-Risk Tier',
+    value="{:,}".format(low_c),
+    icon='shield-check',
+    icon_variant='low',
+    tag=low_pct ~ "%",
+    tag_variant='low',
+    subtext='<' ~ medium_threshold_pct ~ '%'
+  ) }}
+  {{ kpi_card(
+    label='Model ROC-AUC',
+    value="%.4f"|format(best_m.roc_auc) if best_m else 'N/A',
+    icon='activity',
+    icon_variant='navy',
+    tag=best_name,
+    tag_variant='navy'
+  ) }}
+</div>
+
+<!-- Row 1: Tenure Churn Trend + Risk Distribution -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-8">
+    <div class="panel h-100 d-flex flex-column">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Customer Churn Trend by Tenure Cohort</h2>
+          <p class="panel-subtitle" id="tenureChartSubtitle">Actual attrition rate vs. model predicted probability across tenure years (0–10y)</p>
+        </div>
+        <div class="segmented-tabs" role="tablist" aria-label="Trend metric view">
+          <button type="button" class="seg-btn active" data-tenure-mode="rate">Rate (%)</button>
+          <button type="button" class="seg-btn" data-tenure-mode="volume">Volume</button>
+        </div>
+      </div>
+      <div class="panel-body flex-grow-1">
+        {% if analytics.get('tenure_stats') %}
+          <div class="chart-box-md"><canvas id="tenureTrendChart"></canvas></div>
+        {% else %}
+          {{ empty_state('bar-chart-3', 'No tenure cohort data', 'Run python train.py to generate scored portfolio records.') }}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="panel h-100 d-flex flex-column">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Risk Distribution</h2>
+          <p class="panel-subtitle">Portfolio breakdown by probability tier</p>
+        </div>
+        <span class="kpi-tag neutral">Avg {{ analytics.get('avg_probability', 0) }}%</span>
+      </div>
+      <div class="panel-body d-flex flex-column justify-content-between flex-grow-1 gap-3">
+        {% if total_c > 0 %}
+          <div class="doughnut-wrap">
+            <canvas id="overviewRiskChart"></canvas>
+            <div class="doughnut-center">
+              <div class="doughnut-center-val">{{ "{:,}".format(total_c) }}</div>
+              <div class="doughnut-center-lbl">Total Accounts</div>
+            </div>
+          </div>
+
+          <div class="risk-stack-bar" aria-hidden="true">
+            <div class="risk-stack-seg high" style="width: {{ high_pct }}%;"></div>
+            <div class="risk-stack-seg medium" style="width: {{ med_pct }}%;"></div>
+            <div class="risk-stack-seg low" style="width: {{ low_pct }}%;"></div>
+          </div>
+
+          <div class="risk-legend-list pt-2 border-top border-subtle">
+            <div class="risk-legend-row">
+              <span class="d-flex align-items-center gap-2"><span class="dot high"></span>High Risk (&ge;{{ high_threshold_pct }}%)</span>
+              <span class="fw-semibold tabular-nums">{{ "{:,}".format(high_c) }} <span class="text-muted-ent fw-normal">({{ high_pct }}%)</span></span>
+            </div>
+            <div class="risk-legend-row">
+              <span class="d-flex align-items-center gap-2"><span class="dot medium"></span>Medium Risk ({{ medium_threshold_pct }}–{{ high_threshold_pct - 1 }}%)</span>
+              <span class="fw-semibold tabular-nums">{{ "{:,}".format(med_c) }} <span class="text-muted-ent fw-normal">({{ med_pct }}%)</span></span>
+            </div>
+            <div class="risk-legend-row">
+              <span class="d-flex align-items-center gap-2"><span class="dot low"></span>Low Risk (&lt;{{ medium_threshold_pct }}%)</span>
+              <span class="fw-semibold tabular-nums">{{ "{:,}".format(low_c) }} <span class="text-muted-ent fw-normal">({{ low_pct }}%)</span></span>
+            </div>
+            <div class="risk-legend-row pt-2 border-top border-subtle">
+              <span class="text-muted-ent">Deposits at Risk (High)</span>
+              <span class="fw-bold tabular-nums">${{ "{:,.0f}".format(analytics.get('balance_at_risk', 0)) }}</span>
+            </div>
+          </div>
+        {% else %}
+          {{ empty_state('pie-chart', 'No risk data available', 'Train the model pipeline to populate portfolio tier counts.') }}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Row 2: Churn Distribution + Geography Churn + Age Analysis -->
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Churn vs. Retained</h2>
+          <p class="panel-subtitle">Actual dataset target distribution</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="chart-box-sm"><canvas id="overviewChurnDistChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Geography-Wise Churn</h2>
+          <p class="panel-subtitle">Actual churn rate (%) by market</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="chart-box-sm"><canvas id="overviewGeoChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="panel h-100">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Customer Age Analysis</h2>
+          <p class="panel-subtitle">Actual churn rate (%) by age band</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="chart-box-sm"><canvas id="overviewAgeChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Row 3: Priority High-Risk Accounts + Recent Prediction Activity -->
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="panel h-100 d-flex flex-column">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Priority High-Risk Accounts</h2>
+          <p class="panel-subtitle">Highest churn probability accounts queued for immediate retention outreach</p>
+        </div>
+        <a href="{{ url_for('analytics', risk='High Risk') }}" class="btn-ent btn-ent-secondary btn-ent-sm">
+          View All <i data-lucide="arrow-right"></i>
+        </a>
+      </div>
+      <div class="table-responsive flex-grow-1">
+        <table class="table-enterprise">
+          <thead>
+            <tr>
+              <th>Customer</th>
+              <th>Region</th>
+              <th>Balance</th>
+              <th>Churn Prob.</th>
+              <th>Risk Tier</th>
+              <th class="text-end">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in analytics.get('top_high_risk', []) %}
+              <tr>
+                <td>
+                  <div class="fw-semibold">{{ row.Surname }}</div>
+                  <div class="text-muted-ent fs-xs tabular-nums">ID {{ row.CustomerId }}</div>
+                </td>
+                <td>{{ row.Geography }}</td>
+                <td class="tabular-nums">${{ "{:,.0f}".format(row.Balance) }}</td>
+                <td>
+                  <div class="prob-bar-wrap">
+                    <div class="prob-bar-track">
+                      <div class="prob-bar-fill" style="width: {{ row.Churn_Probability }}%; background-color: var(--risk-high);"></div>
+                    </div>
+                    <span class="fw-semibold tabular-nums fs-sm w-prob-label">{{ "%.1f"|format(row.Churn_Probability) }}%</span>
+                  </div>
+                </td>
+                <td>{{ risk_badge(row.Risk_Level) }}</td>
+                <td class="text-end">
+                  <a
+                    href="{{ url_for('predict', CreditScore=row.CreditScore, Geography=row.Geography, Gender=row.Gender, Age=row.Age, Tenure=row.Tenure, Balance=row.Balance, NumOfProducts=row.NumOfProducts, HasCrCard=row.HasCrCard, IsActiveMember=row.IsActiveMember, EstimatedSalary=row.EstimatedSalary) }}"
+                    class="btn-ent btn-ent-secondary btn-ent-sm"
+                  >
+                    Inspect
+                  </a>
+                </td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="6">{{ empty_state('database', 'No scored portfolio available', 'Run python train.py to generate portfolio risk predictions.') }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="panel h-100 d-flex flex-column">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Recent Prediction Activity</h2>
+          <p class="panel-subtitle">Latest SQLite scoring events</p>
+        </div>
+        <a href="{{ url_for('history') }}" class="btn-ent btn-ent-secondary btn-ent-sm">History</a>
+      </div>
+      {% if activity %}
+        <ul class="activity-list flex-grow-1">
+          {% for item in activity %}
+            <li class="activity-item">
+              <div class="d-flex gap-2 align-items-start min-w-0">
+                <span class="activity-icon">
+                  <i data-lucide="{{ 'file-spreadsheet' if item.type == 'batch' else 'user' }}"></i>
+                </span>
+                <div class="min-w-0">
+                  <div class="fw-semibold text-truncate fs-12-5">{{ item.label }}</div>
+                  <div class="text-muted-ent fs-xs">{{ item.detail }}</div>
+                  <div class="text-muted-ent fs-xs tabular-nums mt-1">{{ item.source }} &middot; {{ item.timestamp }}</div>
+                </div>
+              </div>
+              <div class="text-end flex-shrink-0">
+                <div class="fw-semibold tabular-nums fs-12-5">{{ "%.1f"|format(item.probability) }}%</div>
+                <div class="fs-xs fw-semibold {% if item.risk_level == 'High Risk' %}text-risk-high{% elif item.risk_level == 'Medium Risk' %}text-risk-medium{% else %}text-risk-low{% endif %}">
+                  {{ item.risk_level.replace(' Risk', '') }}
+                </div>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="flex-grow-1 d-flex flex-column justify-content-center">
+          {{ empty_state('clock', 'No scoring events yet', 'Score an individual customer or upload a CSV batch to see live events recorded in SQLite.') }}
+          <div class="text-center pb-4">
+            <a href="{{ url_for('predict') }}" class="btn-ent btn-ent-secondary btn-ent-sm">Run First Prediction</a>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  window.CHURNGUARD_OVERVIEW_DATA = {
+    tenureStats: {{ analytics.get('tenure_stats', []) | tojson }},
+    portfolio: {{ (portfolio if portfolio else (metrics.get('portfolio_risk_summary', {}) if metrics else {})) | tojson }},
+    eda: {{ eda | tojson }},
+  };
+</script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

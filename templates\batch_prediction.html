@@ -1,0 +1,315 @@
+{% extends "base.html" %}
+{% from "components/macros.html" import kpi_card, risk_badge, empty_state %}
+
+{% block title %}Batch Prediction | ChurnGuard Banking AI{% endblock %}
+{% block page_section %}Risk Scoring{% endblock %}
+{% block page_heading %}Batch Prediction{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+  <div>
+    <h1 class="page-header-title">Batch Customer Scoring</h1>
+    <p class="page-header-subtitle">
+      Upload customer CSV portfolios for automated schema validation, preprocessing, and scoring via <strong>{{ best_model }}</strong>.
+    </p>
+  </div>
+  <a href="{{ url_for('download_sample_csv') }}" class="btn-ent btn-ent-secondary">
+    <i data-lucide="download"></i> Download Sample CSV
+  </a>
+</div>
+
+{% if error_message %}
+  <div class="alert-ent danger" role="alert">
+    <i data-lucide="alert-circle"></i>
+    <div><strong>Processing error:</strong> {{ error_message }}</div>
+  </div>
+{% endif %}
+
+<!-- Upload Panel -->
+<div class="panel mb-4">
+  <div class="panel-header">
+    <div>
+      <h2 class="panel-title">Upload CSV Portfolio</h2>
+      <p class="panel-subtitle">Max file size 16 MB &middot; Missing numeric or categorical cells are imputed automatically</p>
+    </div>
+    <span class="kpi-tag neutral">.CSV only</span>
+  </div>
+  <div class="panel-body">
+    <form method="POST" enctype="multipart/form-data" id="batchUploadForm">
+      <div class="dropzone-ent" id="csvDropzone">
+        <div class="dropzone-icon-box"><i data-lucide="upload-cloud"></i></div>
+        <div class="fw-semibold mb-1 fs-14">Drag and drop your CSV file here, or click to browse</div>
+        <div class="text-muted-ent mb-2 fs-12-5">Supports optional identifier columns (<code>CustomerId</code>, <code>Surname</code>)</div>
+        <div id="selectedFileName" class="text-secondary-ent fs-12-5">No file selected</div>
+        <div id="fileValidationPreview" class="mt-2 fs-sm"></div>
+        <div class="mt-2 d-none" id="clearFileWrap">
+          <button type="button" class="btn-ent btn-ent-secondary btn-ent-sm" id="clearFileBtn">
+            <i data-lucide="x"></i> Remove File
+          </button>
+        </div>
+        <input type="file" name="file" id="csvFileInput" accept=".csv" class="d-none" data-required-cols="{{ required_columns | join(',') }}" required />
+      </div>
+
+      <!-- Multi-Step Processing Status Indicator -->
+      <div class="stepper-bar" id="batchProcessingState" role="status" aria-live="polite">
+        <div class="step-node active" data-step="1">
+          <span class="step-dot">1</span>
+          <span>Validate Schema</span>
+        </div>
+        <div class="step-node" data-step="2">
+          <span class="step-dot">2</span>
+          <span>Preprocess Data</span>
+        </div>
+        <div class="step-node" data-step="3">
+          <span class="step-dot">3</span>
+          <span>Score {{ best_model }}</span>
+        </div>
+        <div class="step-node" data-step="4">
+          <span class="step-dot">4</span>
+          <span>Build CSV Export</span>
+        </div>
+      </div>
+
+      <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mt-3 pt-3 border-top border-subtle">
+        <div class="text-muted-ent fs-sm">
+          <strong>Required columns:</strong>
+          {% for col in required_columns %}
+            <code>{{ col }}</code>{% if not loop.last %}, {% endif %}
+          {% endfor %}
+        </div>
+        <button type="submit" id="batchSubmitBtn" class="btn-ent btn-ent-primary flex-shrink-0">
+          <i data-lucide="play"></i> Score Batch File
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if summary %}
+  <!-- Completed Status Banner -->
+  <div class="alert-ent teal" role="status">
+    <i data-lucide="check-circle-2"></i>
+    <div class="flex-grow-1">
+      <strong>Batch scoring complete.</strong>
+      Processed <strong>{{ "{:,}".format(summary.total_customers) }}</strong> customer records
+      {% if uploaded_filename %}from <code>{{ uploaded_filename }}</code>{% endif %}.
+      {% if summary.missing_imputed > 0 %}
+        <span class="text-risk-medium">({{ summary.missing_imputed }} missing/invalid cell(s) imputed automatically.)</span>
+      {% endif %}
+    </div>
+    {% if download_token %}
+      <a href="{{ url_for('download_batch_results', token=download_token) }}" class="btn-ent btn-ent-navy btn-ent-sm flex-shrink-0">
+        <i data-lucide="download"></i> Export Full CSV
+      </a>
+    {% endif %}
+  </div>
+
+  <!-- 6-Column Summary KPI Grid -->
+  <div class="kpi-grid-6 mb-4">
+    {{ kpi_card('Scored Records', "{:,}".format(summary.total_customers), 'file-spreadsheet') }}
+    {{ kpi_card('Predicted Churn', "{:,}".format(summary.predicted_churn), 'trending-down', icon_variant='teal', tag=summary.churn_rate ~ '%', tag_variant='teal') }}
+    {{ kpi_card('High Risk', "{:,}".format(summary.high_risk), 'alert-octagon', icon_variant='high') }}
+    {{ kpi_card('Medium Risk', "{:,}".format(summary.medium_risk), 'alert-triangle', icon_variant='medium') }}
+    {{ kpi_card('Low Risk', "{:,}".format(summary.low_risk), 'shield-check', icon_variant='low') }}
+    {{ kpi_card('Avg Probability', summary.avg_probability ~ '%', 'gauge') }}
+  </div>
+
+  <!-- Batch Chart + Filterable Results Table -->
+  <div class="row g-3 mb-4">
+    <div class="col-lg-3">
+      <div class="panel h-100 d-flex flex-column">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Batch Risk Mix</h2>
+            <p class="panel-subtitle">Tier distribution</p>
+          </div>
+        </div>
+        <div class="panel-body d-flex flex-column justify-content-between flex-grow-1 gap-3">
+          <div class="doughnut-wrap">
+            <canvas id="batchRiskChart"></canvas>
+            <div class="doughnut-center">
+              <div class="doughnut-center-val">{{ "{:,}".format(summary.total_customers) }}</div>
+              <div class="doughnut-center-lbl">Scored</div>
+            </div>
+          </div>
+          <div class="risk-legend-list pt-2 border-top border-subtle">
+            <div class="risk-legend-row">
+              <span class="d-flex align-items-center gap-2"><span class="dot high"></span> High Risk</span>
+              <span class="fw-semibold tabular-nums">{{ "{:,}".format(summary.high_risk) }}</span>
+            </div>
+            <div class="risk-legend-row">
+              <span class="d-flex align-items-center gap-2"><span class="dot medium"></span> Medium Risk</span>
+              <span class="fw-semibold tabular-nums">{{ "{:,}".format(summary.medium_risk) }}</span>
+            </div>
+            <div class="risk-legend-row">
+              <span class="d-flex align-items-center gap-2"><span class="dot low"></span> Low Risk</span>
+              <span class="fw-semibold tabular-nums">{{ "{:,}".format(summary.low_risk) }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-9">
+      <div class="panel h-100">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Scored Results Table</h2>
+            <p class="panel-subtitle">Sorted by highest churn probability (preview up to 250 rows; export includes all records)</p>
+          </div>
+          <span class="kpi-tag neutral tabular-nums" id="visibleRowCount">{{ preview_rows|length }} shown</span>
+        </div>
+
+        <div class="panel-body-compact border-bottom border-subtle bg-subtle">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="segmented-tabs" id="batchRiskTabs" role="tablist" aria-label="Filter results by risk tier">
+              <button type="button" class="seg-btn active" data-batch-risk="ALL">
+                All <span class="seg-count">{{ preview_rows|length }}</span>
+              </button>
+              <button type="button" class="seg-btn" data-batch-risk="High Risk">
+                High <span class="seg-count">{{ summary.high_risk }}</span>
+              </button>
+              <button type="button" class="seg-btn" data-batch-risk="Medium Risk">
+                Medium <span class="seg-count">{{ summary.medium_risk }}</span>
+              </button>
+              <button type="button" class="seg-btn" data-batch-risk="Low Risk">
+                Low <span class="seg-count">{{ summary.low_risk }}</span>
+              </button>
+            </div>
+            <div style="min-width: 240px; flex: 1; max-width: 320px;">
+              <input type="search" id="batchSearchInput" class="form-control-ent" placeholder="Search ID, surname, or geography..." />
+            </div>
+          </div>
+        </div>
+
+        <div class="table-responsive" style="max-height: 440px;">
+          <table class="table-enterprise" id="batchResultsTable">
+            <thead class="sticky-top">
+              <tr>
+                {% for col in preview_columns %}
+                  <th>{{ col.replace('_', ' ').replace('%', '') }}</th>
+                {% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in preview_rows %}
+                <tr data-risk="{{ row.get('Risk_Level', '') }}">
+                  {% for col in preview_columns %}
+                    {% set val = row.get(col, '') %}
+                    {% if col == 'Risk_Level' %}
+                      <td>{{ risk_badge(val) }}</td>
+                    {% elif col == 'Churn_Probability_%' %}
+                      {% set pval = val|float %}
+                      {% set pcolor = 'var(--risk-high)' if pval >= 70 else ('var(--risk-medium)' if pval >= 40 else 'var(--risk-low)') %}
+                      <td>
+                        <div class="prob-bar-wrap">
+                          <div class="prob-bar-track">
+                            <div class="prob-bar-fill" style="width: {{ pval }}%; background-color: {{ pcolor }};"></div>
+                          </div>
+                          <span class="fw-semibold tabular-nums fs-sm w-prob-label">{{ "%.1f"|format(pval) }}%</span>
+                        </div>
+                      </td>
+                    {% elif col == 'Prediction_Label' %}
+                      <td>
+                        {% if val == 'Churn' %}
+                          <span class="kpi-tag high">Churn</span>
+                        {% else %}
+                          <span class="kpi-tag low">Retain</span>
+                        {% endif %}
+                      </td>
+                    {% elif col == 'Primary_Recommendation' %}
+                      <td class="fs-sm text-secondary-ent min-w-220">{{ val }}</td>
+                    {% elif col == 'Balance' %}
+                      <td class="tabular-nums">${{ "{:,.0f}".format(val|float) if val != '' else '0' }}</td>
+                    {% else %}
+                      <td class="tabular-nums">{{ val }}</td>
+                    {% endif %}
+                  {% endfor %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="d-none" id="batchFilterEmpty">
+          {{ empty_state('search-x', 'No matching rows', 'No scored records match the active search or risk tier filter.') }}
+        </div>
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+<!-- Recent Export History (real batch files on disk) -->
+<div class="panel">
+  <div class="panel-header">
+    <div>
+      <h2 class="panel-title">Recent Batch Exports</h2>
+      <p class="panel-subtitle">Previously scored CSV files stored in <code>outputs/results/batches/</code></p>
+    </div>
+    <span class="kpi-tag neutral tabular-nums">{{ recent_batches|length }} files</span>
+  </div>
+  {% if recent_batches %}
+    <div class="table-responsive">
+      <table class="table-enterprise">
+        <thead>
+          <tr>
+            <th>Export File</th>
+            <th>File Size</th>
+            <th>Processed</th>
+            <th class="text-end">Download</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for b in recent_batches %}
+            <tr>
+              <td><code>{{ b.filename }}</code></td>
+              <td class="tabular-nums">{{ b.size_kb }} KB</td>
+              <td class="tabular-nums text-muted-ent">{{ b.modified }}</td>
+              <td class="text-end">
+                <a href="{{ url_for('download_batch_results', token=b.token) }}" class="btn-ent btn-ent-secondary btn-ent-sm">
+                  <i data-lucide="download"></i> CSV
+                </a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    {{ empty_state('folder', 'No batch exports yet', 'Scored CSV outputs from your batch runs will appear here for quick re-download.') }}
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% if summary %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    if (typeof Chart === "undefined") return;
+    ChurnGuardCharts.applyDefaults();
+
+    new Chart(document.getElementById("batchRiskChart"), {
+      type: "doughnut",
+      data: {
+        labels: ["High Risk", "Medium Risk", "Low Risk"],
+        datasets: [{
+          data: [{{ summary.high_risk }}, {{ summary.medium_risk }}, {{ summary.low_risk }}],
+          backgroundColor: ["#DC2626", "#D97706", "#059669"],
+          borderColor: "#FFFFFF",
+          borderWidth: 2,
+          hoverOffset: 4,
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: "74%",
+        plugins: {
+          legend: { display: false },
+          tooltip: ChurnGuardCharts.tooltipOptions(),
+        }
+      }
+    });
+  });
+</script>
+{% endif %}
+{% endblock %}
